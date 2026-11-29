@@ -48,7 +48,12 @@ if ([string]::IsNullOrWhiteSpace($ExePath)) {
 if ([string]::IsNullOrWhiteSpace($ExePath) -or -not (Test-Path $ExePath)) {
     throw "Could not locate langflip.exe. Build it or pass -ExePath <path>."
 }
-$RelExe = [System.IO.Path]::GetRelativePath($RepoRoot, (Resolve-Path $ExePath).Path)
+$ResolvedRepo = $RepoRoot.TrimEnd('\')
+$ResolvedExe  = (Resolve-Path $ExePath).Path
+if (-not $ResolvedExe.StartsWith($ResolvedRepo, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "ExePath '$ResolvedExe' must be inside '$ResolvedRepo' so it is synced to C:\langflip in the VM."
+}
+$RelExe = $ResolvedExe.Substring($ResolvedRepo.Length).TrimStart('\')
 $GuestExeSource = "C:\langflip\$RelExe"
 
 # AT Set 1 PS/2 make scan codes for US-layout physical keys
@@ -78,7 +83,7 @@ function Send-KeyTap([int]$MakeCode, [switch]$Shift) {
 
 function Send-HardwareText([string]$Text) {
     foreach ($ch in $Text.ToCharArray()) {
-        $lower = [char]::ToLowerInvariant($ch)
+        $lower = [string][char]::ToLowerInvariant($ch)
         if (-not $ScanMap.ContainsKey($lower)) {
             throw "Unsupported character '$ch' in Send-HardwareText."
         }
