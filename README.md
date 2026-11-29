@@ -169,7 +169,8 @@ See [specs/001-mvp-layout-converter/quickstart.md](specs/001-mvp-layout-converte
 
 ---
 
-## License
+## License & Privacy
 
-LangFlip is open-source software licensed under the [MIT License](LICENSE).
+- **License**: LangFlip is open-source software licensed under the [MIT License](LICENSE).
+- **Privacy**: LangFlip is 100% offline with zero telemetry — see [PRIVACY.md](PRIVACY.md).
 
