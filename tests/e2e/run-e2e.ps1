@@ -26,11 +26,9 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
+Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-using System.Threading;
-using System.Windows.Forms;
 
 public static class E2EWin32 {
     [StructLayout(LayoutKind.Sequential)]
@@ -86,16 +84,19 @@ public static class E2EWin32 {
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+    [DllImport("kernel32.dll")]
+    public static extern void Sleep(uint dwMilliseconds);
+
     [DllImport("user32.dll")]
     public static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
 
     public static void TapScan(ushort scan, bool extended, bool shift) {
         if (shift) SendScan(0x2A, false, false);
         SendScan(scan, extended, false);
-        Thread.Sleep(8);
+        Sleep(8);
         SendScan(scan, extended, true);
         if (shift) SendScan(0x2A, false, true);
-        Thread.Sleep(15);
+        Sleep(15);
     }
 
     public static void SendScan(ushort scan, bool extended, bool keyUp) {
@@ -133,9 +134,9 @@ public static class E2EWin32 {
             }
         };
         SendInput(1, new INPUT[] { down }, Marshal.SizeOf(typeof(INPUT)));
-        Thread.Sleep(15);
+        Sleep(15);
         SendInput(1, new INPUT[] { up }, Marshal.SizeOf(typeof(INPUT)));
-        Thread.Sleep(25);
+        Sleep(25);
     }
 
     public static ushort ActiveLangId(IntPtr hWnd) {
