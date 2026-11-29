@@ -187,7 +187,7 @@ function Pump-Events([int]$Ms = 150) {
 
 function Type-PhysicalString([string]$Text) {
     foreach ($ch in $Text.ToCharArray()) {
-        $lower = [char]::ToLowerInvariant($ch)
+        $lower = [string][char]::ToLowerInvariant($ch)
         $shift = [char]::IsUpper($ch)
         if (-not $ScanMap.ContainsKey($lower)) {
             throw "Unsupported character '$ch' in Type-PhysicalString"
@@ -264,17 +264,20 @@ Copy-Item -Force $ExePath $runExe
 # Portable config: auto_start = false so CI doesn't touch HKCU Run
 Set-Content -Path (Join-Path $runDir "langflip.toml") -Value @"
 [layouts]
-primary = "en"
-secondary = "he"
+primary = "00000409"
+secondary = "0000040D"
 
 [hotkey]
 key = "Pause"
-modifiers = []
+ctrl = false
+alt = false
+shift = false
+meta = false
 
 [behavior]
 max_buffer_len = 128
 replay_delay_ms = 1
-toggle_layout_on_empty_buffer = true
+toggle_on_empty_buffer = true
 auto_start = false
 "@
 
@@ -420,17 +423,20 @@ try {
     Copy-Item -Force $ExePath (Join-Path $ovDir "langflip.exe")
     Set-Content -Path (Join-Path $ovDir "langflip.toml") -Value @"
 [layouts]
-primary = "en"
-secondary = "he"
+primary = "00000409"
+secondary = "0000040D"
 
 [hotkey]
 key = "Pause"
-modifiers = []
+ctrl = false
+alt = false
+shift = false
+meta = false
 
 [behavior]
 max_buffer_len = 8
 replay_delay_ms = 1
-toggle_layout_on_empty_buffer = true
+toggle_on_empty_buffer = true
 auto_start = false
 "@
     $lfProc = Start-Process -FilePath (Join-Path $ovDir "langflip.exe") -PassThru
