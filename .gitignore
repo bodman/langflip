@@ -11,3 +11,9 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+
+# Local test harness transient artifacts
+tests/sandbox/.stage/
+tests/sandbox/output/
+tests/vm/.vagrant/
+tests/e2e/output/

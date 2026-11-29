@@ -1,0 +1,57 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+#
+# Declarative, self-contained Windows test matrix for LangFlip on VirtualBox.
+#
+# Usage (from tests/vm/):
+#   vagrant up win11                          # Boot & provision Windows 11 VM
+#   vagrant snapshot save win11 clean-baseline
+#   vagrant up win10                          # Boot & provision Windows 10 22H2 VM
+#   vagrant snapshot save win10 clean-baseline
+#
+# Override default Vagrant Cloud boxes via environment variables if using local boxes:
+#   $env:LANGFLIP_WIN10_BOX = "my-local-win10"
+#   $env:LANGFLIP_WIN11_BOX = "my-local-win11"
+
+WIN10_BOX = ENV.fetch("LANGFLIP_WIN10_BOX", "gusztavvargadr/windows-10-22h2-enterprise")
+WIN11_BOX = ENV.fetch("LANGFLIP_WIN11_BOX", "gusztavvargadr/windows-11-24h2-enterprise")
+
+Vagrant.configure("2") do |config|
+  config.vm.communicator = "winrm"
+  config.winrm.timeout = 1800
+  config.winrm.retry_limit = 30
+  config.winrm.retry_delay = 5
+  config.vm.boot_timeout = 900
+
+  # Sync the repo root read-only/shared so VMs always see the latest binaries & scripts.
+  config.vm.synced_folder "../..", "C:/langflip", type: "virtualbox"
+
+  # Shared VirtualBox GUI settings (interactive desktop is required for WH_KEYBOARD_LL + tray).
+  config.vm.provider "virtualbox" do |vb|
+    vb.gui = true
+    vb.memory = ENV.fetch("LANGFLIP_VM_MEMORY", "4096").to_i
+    vb.cpus   = ENV.fetch("LANGFLIP_VM_CPUS", "2").to_i
+    vb.customize ["modifyvm", :id, "--vram", "128"]
+    vb.customize ["modifyvm", :id, "--accelerate3d", "off"]
+    vb.customize ["modifyvm", :id, "--clipboard-mode", "bidirectional"]
+    vb.customize ["modifyvm", :id, "--audio-driver", "none"]
+  end
+
+  config.vm.define "win10" do |win10|
+    win10.vm.box = WIN10_BOX
+    win10.vm.hostname = "langflip-win10"
+    win10.vm.provider "virtualbox" do |vb|
+      vb.name = "langflip-win10"
+    end
+    win10.vm.provision "shell", path: "provision.ps1"
+  end
+
+  config.vm.define "win11" do |win11|
+    win11.vm.box = WIN11_BOX
+    win11.vm.hostname = "langflip-win11"
+    win11.vm.provider "virtualbox" do |vb|
+      vb.name = "langflip-win11"
+    end
+    win11.vm.provision "shell", path: "provision.ps1"
+  end
+end

@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Thin Windows 11 Win32 adapter for LangFlip"
 
+[features]
+# Opt-in test-only feature for automated E2E runs on CI/Windows where no hardware
+# keyboard controller exists. Never enabled in release builds.
+e2e-accept-injected = []
+
 [target.'cfg(windows)'.dependencies]
 langflip-core = { path = "../langflip-core" }
 windows.workspace = true

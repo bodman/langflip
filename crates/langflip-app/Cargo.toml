@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "LangFlip desktop binary wiring core engine to the active OS adapter"
 
+[features]
+e2e-accept-injected = ["langflip-platform-win/e2e-accept-injected"]
+
 [[bin]]
 name = "langflip"
 path = "src/main.rs"

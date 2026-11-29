@@ -261,7 +261,14 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
 
     let injected = if (kb.flags.0 & LLKHF_INJECTED.0) != 0 {
-        InjectedBy::External
+        #[cfg(feature = "e2e-accept-injected")]
+        {
+            InjectedBy::Physical
+        }
+        #[cfg(not(feature = "e2e-accept-injected"))]
+        {
+            InjectedBy::External
+        }
     } else {
         InjectedBy::Physical
     };
