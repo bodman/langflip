@@ -11,20 +11,34 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
-    let res_obj = out_dir.join("langflip_manifest.o");
+    let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
 
-    let windres = if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-        "x86_64-w64-mingw32-windres"
+    if target_env == "msvc" {
+        let res_file = out_dir.join("langflip.res");
+        let status = Command::new("rc.exe")
+            .args(["/nologo", "/fo"])
+            .arg(&res_file)
+            .arg("langflip.rc")
+            .status()
+            .expect("failed to run `rc.exe` for Windows resources (ensure MSVC dev env is active)");
+
+        assert!(status.success(), "`rc.exe` failed compiling langflip.rc");
+        println!("cargo:rustc-link-arg={}", res_file.display());
     } else {
-        "windres"
-    };
+        let res_obj = out_dir.join("langflip_manifest.o");
+        let windres = if target_env == "gnu" {
+            "x86_64-w64-mingw32-windres"
+        } else {
+            "windres"
+        };
 
-    let status = Command::new(windres)
-        .args(["langflip.rc", "-O", "coff", "-o"])
-        .arg(&res_obj)
-        .status()
-        .unwrap_or_else(|e| panic!("failed to run `{windres}` for Windows manifest: {e}"));
+        let status = Command::new(windres)
+            .args(["langflip.rc", "-O", "coff", "-o"])
+            .arg(&res_obj)
+            .status()
+            .unwrap_or_else(|e| panic!("failed to run `{windres}` for Windows resources: {e}"));
 
-    assert!(status.success(), "`{windres}` failed compiling langflip.rc");
-    println!("cargo:rustc-link-arg={}", res_obj.display());
+        assert!(status.success(), "`{windres}` failed compiling langflip.rc");
+        println!("cargo:rustc-link-arg={}", res_obj.display());
+    }
 }
