@@ -1,0 +1,75 @@
+name: Track Daily Downloads
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: track-downloads
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    name: Snapshot langflip.exe downloads
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Fetch release stats and update stats branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # Clone the orphan `stats` branch if it exists, otherwise initialize it.
+          if git ls-remote --exit-code --heads "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" stats >/dev/null 2>&1; then
+            git clone --depth 1 --branch stats --single-branch \
+              "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" stats-repo
+          else
+            mkdir -p stats-repo
+            git -C stats-repo init -b stats
+            git -C stats-repo remote add origin \
+              "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          fi
+
+          CSV="stats-repo/downloads.csv"
+          if [[ ! -f "${CSV}" ]]; then
+            echo "date,total_downloads,daily_delta,by_release" > "${CSV}"
+          fi
+
+          TODAY="$(date -u +%Y-%m-%d)"
+          RELEASES_JSON="$(gh api --paginate "repos/${REPO}/releases")"
+
+          TOTAL="$(echo "${RELEASES_JSON}" | jq -s 'add | [.[].assets[] | select(.name == "langflip.exe") | .download_count] | add // 0')"
+          BY_RELEASE="$(echo "${RELEASES_JSON}" | jq -sr 'add | [.[] | {tag: .tag_name, count: ([.assets[] | select(.name == "langflip.exe") | .download_count] | add // 0)} | "\(.tag):\(.count)"] | join(";")')"
+
+          # Remove existing row for TODAY (idempotent if re-run on the same UTC day).
+          grep -v "^${TODAY}," "${CSV}" > "${CSV}.tmp" || true
+          mv "${CSV}.tmp" "${CSV}"
+
+          # Compute daily delta from the previous recorded row (0 on first day).
+          PREV_LINE="$(tail -n +2 "${CSV}" | tail -n 1 || true)"
+          if [[ -n "${PREV_LINE}" ]]; then
+            PREV_TOTAL="$(echo "${PREV_LINE}" | cut -d',' -f2)"
+            DELTA=$((TOTAL - PREV_TOTAL))
+          else
+            DELTA=0
+          fi
+
+          echo "${TODAY},${TOTAL},${DELTA},${BY_RELEASE}" >> "${CSV}"
+
+          cd stats-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git add downloads.csv
+            git commit -m "stats: ${TODAY} (${TOTAL} total, +${DELTA})"
+            git push origin stats
+          else
+            echo "No changes to record for ${TODAY}."
+          fi
