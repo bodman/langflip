@@ -27,6 +27,37 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+Add-Type -ReferencedAssemblies @(
+    [System.Windows.Forms.TextBox].Assembly.Location,
+    [System.ComponentModel.Component].Assembly.Location
+) -TypeDefinition @"
+using System;
+using System.Diagnostics;
+using System.Windows.Forms;
+
+public class ReconcilingTextBox : TextBox {
+    private const int WM_INPUTLANGCHANGE = 0x0051;
+    private const int WM_KEYDOWN = 0x0100;
+    private const int VK_BACK = 0x08;
+    private readonly Stopwatch _sinceLangChange = new Stopwatch();
+
+    public int DropBackspaceWindowMs { get; set; }
+    public int DroppedBackspaces { get; set; }
+
+    protected override void WndProc(ref Message m) {
+        if (m.Msg == WM_INPUTLANGCHANGE) {
+            _sinceLangChange.Restart();
+        } else if (m.Msg == WM_KEYDOWN && m.WParam.ToInt32() == VK_BACK && DropBackspaceWindowMs > 0) {
+            if (_sinceLangChange.IsRunning && _sinceLangChange.ElapsedMilliseconds < DropBackspaceWindowMs) {
+                DroppedBackspaces++;
+                return;
+            }
+        }
+        base.WndProc(ref m);
+    }
+}
+"@
+
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -313,7 +344,7 @@ $form.Size = New-Object System.Drawing.Size(520, 260)
 $form.StartPosition = "CenterScreen"
 $form.TopMost = $true
 
-$box = New-Object System.Windows.Forms.TextBox
+$box = New-Object ReconcilingTextBox
 $box.Multiline = $true
 $box.Dock = "Fill"
 $box.Font = New-Object System.Drawing.Font("Segoe UI", 12)
@@ -369,18 +400,26 @@ try {
         "afterHe='$afterHe'(0x$($langAfterHe2.ToString('X4'))) rt='$afterEnRt'(0x$($langAfterEn2.ToString('X4')))"
 
     # ------------------------------------------------------------------
-    # TC-05c: Single-character burst conversion + round-trip ("a" <-> "ש")
+    # TC-05c: Single-character burst + 10ms WM_INPUTLANGCHANGE reconciliation guard
+    # Simulates Lexical/React contenteditable swallowing Backspace within 10ms
+    # of a layout change (fails if POST_SWITCH_SETTLE_MS is removed, passes with 15ms).
     # ------------------------------------------------------------------
     Reset-Box "00000409" 0x0409
-    Type-PhysicalString "a"
-    $expectedSingleHe = [string]([char]0x05E9)
-    Press-Pause
-    $singleHe = $box.Text
-    Press-Pause
-    $singleEn = $box.Text
-    Assert-Test "TC-05c" "Single-character burst replaces cleanly without leaving original char" `
-        ($singleHe -eq $expectedSingleHe -and $singleEn -eq "a") `
-        "singleHe='$singleHe' singleEn='$singleEn'"
+    $box.DroppedBackspaces = 0
+    $box.DropBackspaceWindowMs = 10
+    try {
+        Type-PhysicalString "a"
+        $expectedSingleHe = [string]([char]0x05E9)
+        Press-Pause
+        $singleHe = $box.Text
+        Press-Pause
+        $singleEn = $box.Text
+        Assert-Test "TC-05c" "Single-char burst survives 10ms WM_INPUTLANGCHANGE reconciliation window" `
+            ($singleHe -eq $expectedSingleHe -and $singleEn -eq "a" -and $box.DroppedBackspaces -eq 0) `
+            "singleHe='$singleHe' singleEn='$singleEn' droppedBs=$($box.DroppedBackspaces)"
+    } finally {
+        $box.DropBackspaceWindowMs = 0
+    }
 
     # ------------------------------------------------------------------
     # TC-06: Punctuation & Shift keys (en -> he -> en)
