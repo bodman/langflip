@@ -155,6 +155,19 @@ See [specs/001-mvp-layout-converter/quickstart.md](specs/001-mvp-layout-converte
 
 ---
 
+## Testing & Pre-Release Verification
+
+Every change and release is verified across a **4-layer test pipeline** (see [tests/TEST_PLAN.md](tests/TEST_PLAN.md) and [tests/README.md](tests/README.md)):
+
+| Layer | Environment | What It Verifies |
+|---|---|---|
+| **1. Core Unit & Integration Suite** | Linux & Windows CI (`cargo test --workspace --locked` + `clippy -D warnings`) | 43 unit & engine tests covering keystroke classification, hotkey matching, layout resolution, bounded buffer overflow, injection planning, config precedence/validation, and redacted `Debug`. |
+| **2. Automated Windows E2E & Soak CI** | GitHub Actions `windows-latest` ([e2e-windows.yml](.github/workflows/e2e-windows.yml), [run-e2e.ps1](tests/e2e/run-e2e.ps1)) | 14 automated tests on every push/PR: PE `VERSIONINFO`, invalid-config fail-fast, single-instance guard, bidirectional `he ↔ en` burst & round-trip, Shift/punctuation, inline Backspace, `Enter` reset boundary, empty-buffer fallback + Unicode clipboard preservation, 3rd-layout (`ru-RU`) safety, buffer-tail overflow, a **30-cycle alternating soak test** (handle/GDI/USER/memory & stuck-modifier checks), and a `--metrics` privacy audit confirming zero keystroke or clipboard leakage. |
+| **3. Clean-Room Disposable Sandbox** | Windows 11 Sandbox ([launch-sandbox.ps1](tests/sandbox/launch-sandbox.ps1)) | Tests the **unmodified release `langflip.exe`** on a fresh disposable Windows 11 desktop: first-run experience, clean registry/auto-start, PE metadata/SHA-256/Authenticode, and Windows Defender / SmartScreen behavior. |
+| **4. Multi-OS Hardware Scan-Code VMs** | VirtualBox + Vagrant ([tests/vm/](tests/vm/)) — Windows 11 24H2 & Windows 10 22H2 | Injects genuine hardware PS/2 scan codes (`VBoxManage controlvm keyboardputscancode`, `LLKHF_INJECTED = 0`) against the **100% unmodified release binary** in real Win11 WinUI 3 Notepad and Win10 Win32 Notepad, including `explorer.exe` restart recovery, auto-start persistence, and optional multi-cycle soak runs. |
+
+---
+
 ## Roadmap
 
 - **Completed**:
