@@ -1,8 +1,8 @@
 1 24 "langflip.exe.manifest"
 
 1 VERSIONINFO
-FILEVERSION     0,1,0,0
-PRODUCTVERSION  0,1,0,0
+FILEVERSION     0,1,4,0
+PRODUCTVERSION  0,1,4,0
 FILEFLAGSMASK   0x3fL
 FILEFLAGS       0x0L
 FILEOS          0x00040004L
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Omri Lewin\0"
             VALUE "FileDescription",  "LangFlip - In-Place Keyboard Layout Converter\0"
-            VALUE "FileVersion",      "0.1.0.0\0"
+            VALUE "FileVersion",      "0.1.4.0\0"
             VALUE "InternalName",     "langflip\0"
             VALUE "LegalCopyright",   "Copyright (c) 2026 Omri Lewin (MIT License)\0"
             VALUE "OriginalFilename", "langflip.exe\0"
             VALUE "ProductName",      "LangFlip\0"
-            VALUE "ProductVersion",   "0.1.0.0\0"
+            VALUE "ProductVersion",   "0.1.4.0\0"
         END
     END
     BLOCK "VarFileInfo"
