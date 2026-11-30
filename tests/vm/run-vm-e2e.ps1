@@ -96,7 +96,7 @@ function Send-HardwareText([string]$Text) {
 function Send-HardwarePause {
     # Standard AT Set 1 Pause/Break sequence
     Send-ScanCodes @("E1", "1D", "45", "E1", "9D", "C5")
-    Start-Sleep -Milliseconds 900
+    Start-Sleep -Milliseconds 1300
 }
 
 function Send-HardwareBackspace { Send-KeyTap -MakeCode 0x0E }
@@ -161,6 +161,7 @@ try {
     Invoke-Guest "focus-target" "-Target notepad" | Out-Null
     Start-Sleep -Milliseconds 250
     Send-HardwarePause
+    Start-Sleep -Milliseconds 600
     $afterRoundTrip = Invoke-Guest "read-target" "-Target notepad"
     $tc1aOk = ($afterFlip -eq "hello world") -and ($afterRoundTrip -ne "hello world") -and ($afterRoundTrip.Length -eq 11)
     Record-Result "TC-01a Flip & Round-Trip he->en (Notepad)" $tc1aOk "flip='$afterFlip' -> rt='$afterRoundTrip'"
@@ -278,6 +279,8 @@ try {
             Write-Host "`n=== LangFlip --metrics Diagnostics ===" -ForegroundColor Yellow
             Write-Host (Invoke-Guest "read-logs")
         } catch {}
-        throw "$failed E2E test(s) failed on $VmName."
     }
+}
+if (@($Results | Where-Object { $_.Status -eq "FAIL" }).Count -gt 0) {
+    throw "$(@($Results | Where-Object { $_.Status -eq 'FAIL' }).Count) E2E test(s) failed on $VmName."
 }

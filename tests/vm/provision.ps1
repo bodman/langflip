@@ -43,10 +43,14 @@ $langList.Add("he-IL")
 $langList.Add("ru-RU")
 Set-WinUserLanguageList $langList -Force
 
-# 4. Disable sleep, monitor timeout, and lock screen so unattended E2E runs never stall
+# 4. Disable sleep, monitor timeout, and lock screen; enable AutoAdminLogon for unattended E2E
 powercfg /change standby-timeout-ac 0
 powercfg /change monitor-timeout-ac 0
 Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "ScreenSaveActive" -Value "0" -ErrorAction SilentlyContinue
+$winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+Set-ItemProperty -Path $winlogon -Name "AutoAdminLogon" -Value "1"
+Set-ItemProperty -Path $winlogon -Name "DefaultUserName" -Value "vagrant"
+Set-ItemProperty -Path $winlogon -Name "DefaultPassword" -Value "vagrant"
 
 # 5. Prepare local test working directory
 New-Item -ItemType Directory -Force -Path "C:\LangFlipTest" | Out-Null

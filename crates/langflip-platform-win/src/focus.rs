@@ -169,7 +169,9 @@ fn is_terminal_foreground() -> bool {
 }
 
 const CF_UNICODETEXT: u32 = 13;
-const CLIPBOARD_POLL_TIMEOUT_MS: u64 = 60;
+const CLIPBOARD_POLL_TIMEOUT_MS: u64 = 250;
+const CLIPBOARD_OPEN_RETRIES: u32 = 8;
+const CLIPBOARD_OPEN_RETRY_DELAY_MS: u64 = 5;
 
 /// Checks via UIA whether it is safe to run the `Shift+Home` + `Ctrl+C` fallback.
 /// Rejects password fields, read-only controls, and non-text UI widgets (buttons,
@@ -296,8 +298,20 @@ fn send_right_arrow() {
     ]);
 }
 
+fn open_clipboard_with_retry() -> bool {
+    for attempt in 0..CLIPBOARD_OPEN_RETRIES {
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            return true;
+        }
+        if attempt + 1 < CLIPBOARD_OPEN_RETRIES {
+            thread::sleep(Duration::from_millis(CLIPBOARD_OPEN_RETRY_DELAY_MS));
+        }
+    }
+    false
+}
+
 fn read_clipboard_text() -> Option<String> {
-    if unsafe { OpenClipboard(None) }.is_err() {
+    if !open_clipboard_with_retry() {
         return None;
     }
     let result = (|| {
@@ -335,7 +349,7 @@ fn write_clipboard_text(text: &str) {
     }
     let _ = unsafe { GlobalUnlock(hmem) };
 
-    if unsafe { OpenClipboard(None) }.is_ok() {
+    if open_clipboard_with_retry() {
         let _ = unsafe { EmptyClipboard() };
         let _ = unsafe { SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0))) };
         let _ = unsafe { CloseClipboard() };
@@ -358,7 +372,7 @@ fn read_line_via_selection_fallback(max_len: usize) -> Option<FallbackText> {
 
     if !already_selected {
         send_shift_home();
-        thread::sleep(Duration::from_millis(12));
+        thread::sleep(Duration::from_millis(20));
     }
     send_ctrl_c();
 
@@ -374,6 +388,9 @@ fn read_line_via_selection_fallback(max_len: usize) -> Option<FallbackText> {
     }
 
     if !updated {
+        if !already_selected {
+            send_right_arrow();
+        }
         return None;
     }
 

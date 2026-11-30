@@ -92,7 +92,7 @@ switch ($Action) {
         # Launch LangFlip in the interactive desktop + test single-instance guard
         $outLog = Join-Path $WorkDir "langflip.out.log"
         $errLog = Join-Path $WorkDir "langflip.err.log"
-        Remove-Item -Force -ErrorAction SilentlyContinue $outLog, $errLog
+        Remove-Item -Force -ErrorAction SilentlyContinue $outLog, $errLog, (Join-Path $WorkDir "langflip-2.out.log"), (Join-Path $WorkDir "langflip-2.err.log")
         $res = Invoke-Interactive @"
 Start-Process -FilePath '$ExePath' -ArgumentList '--metrics' -RedirectStandardOutput '$outLog' -RedirectStandardError '$errLog'
 Start-Sleep -Seconds 2
@@ -110,8 +110,8 @@ if (`$p2.ExitCode -eq 0 -and `$running -eq 1) {
     "restart-langflip" {
         Get-Process -Name "langflip" -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 300
-        $outLog = Join-Path $WorkDir "langflip.out.log"
-        $errLog = Join-Path $WorkDir "langflip.err.log"
+        $outLog = Join-Path $WorkDir "langflip-2.out.log"
+        $errLog = Join-Path $WorkDir "langflip-2.err.log"
         $res = Invoke-Interactive @"
 Start-Process -FilePath '$ExePath' -ArgumentList '--metrics' -RedirectStandardOutput '$outLog' -RedirectStandardError '$errLog'
 Start-Sleep -Seconds 2
@@ -121,11 +121,11 @@ Start-Sleep -Seconds 2
     }
 
     "read-logs" {
-        $outLog = Join-Path $WorkDir "langflip.out.log"
-        $errLog = Join-Path $WorkDir "langflip.err.log"
         $chunks = @()
-        if (Test-Path $outLog) { $chunks += "--- STDOUT ---`n" + (Get-Content -Path $outLog -Raw -ErrorAction SilentlyContinue) }
-        if (Test-Path $errLog) { $chunks += "--- STDERR ---`n" + (Get-Content -Path $errLog -Raw -ErrorAction SilentlyContinue) }
+        foreach ($name in @("langflip.out.log", "langflip.err.log", "langflip-2.out.log", "langflip-2.err.log")) {
+            $p = Join-Path $WorkDir $name
+            if (Test-Path $p) { $chunks += "--- $name ---`n" + (Get-Content -Path $p -Raw -ErrorAction SilentlyContinue) }
+        }
         Write-Output ($chunks -join "`n")
     }
 
@@ -199,13 +199,19 @@ public static class WinApi {
 }
 '@
 Get-Process -Name 'notepad' -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 400
-Start-Process 'notepad.exe' -ArgumentList '"$scratchFile"'
+for (`$w = 0; `$w -lt 25; `$w++) {
+    if (-not (Get-Process -Name 'notepad' -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 200
+}
 `$hwnd = [IntPtr]::Zero
-for (`$i = 0; `$i -lt 40; `$i++) {
-    `$p = Get-Process -Name 'notepad' -ErrorAction SilentlyContinue | Where-Object { `$_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-    if (`$p) { `$hwnd = `$p.MainWindowHandle; break }
-    Start-Sleep -Milliseconds 150
+`$hEdit = [IntPtr]::Zero
+for (`$attempt = 0; `$attempt -lt 2 -and `$hwnd -eq [IntPtr]::Zero; `$attempt++) {
+    Start-Process 'notepad.exe' -ArgumentList '"$scratchFile"'
+    for (`$i = 0; `$i -lt 40; `$i++) {
+        `$p = Get-Process -Name 'notepad' -ErrorAction SilentlyContinue | Where-Object { `$_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+        if (`$p) { `$hwnd = `$p.MainWindowHandle; break }
+        Start-Sleep -Milliseconds 150
+    }
 }
 if (`$hwnd -eq [IntPtr]::Zero) { throw 'Timed out waiting for Notepad window.' }
 Start-Sleep -Milliseconds 400
@@ -217,6 +223,7 @@ if (`$hEdit -eq [IntPtr]::Zero) {
         `$hEdit = [WinApi]::FindWindowEx(`$hBox, [IntPtr]::Zero, 'RichEditD2DPT', `$null)
     }
 }
+if (`$hEdit -eq [IntPtr]::Zero) { throw 'Notepad launched but editor control was not ready.' }
 `$hkl = [WinApi]::FindInstalledHkl($targetLangId, '$fallbackKlid')
 [WinApi]::PostMessage(`$hwnd, 0x0050, [IntPtr]::Zero, `$hkl) | Out-Null
 if (`$hEdit -ne [IntPtr]::Zero) {
