@@ -27,10 +27,13 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-Add-Type -ReferencedAssemblies @(
+$winFormsRefs = @(
     [System.Windows.Forms.TextBox].Assembly.Location,
+    [System.Windows.Forms.Message].Assembly.Location,
     [System.ComponentModel.Component].Assembly.Location
-) -TypeDefinition @"
+) | Select-Object -Unique
+
+Add-Type -ReferencedAssemblies $winFormsRefs -TypeDefinition @"
 using System;
 using System.Diagnostics;
 using System.Windows.Forms;
