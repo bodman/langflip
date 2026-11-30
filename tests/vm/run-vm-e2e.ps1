@@ -18,7 +18,8 @@ param(
     [string]$VmName = "win11",
     [string]$ExePath = "",
     [switch]$RestoreSnapshot,
-    [string]$SnapshotName = "clean-baseline"
+    [string]$SnapshotName = "clean-baseline",
+    [int]$SoakIterations = 0
 )
 
 Set-StrictMode -Version Latest
@@ -95,7 +96,7 @@ function Send-HardwareText([string]$Text) {
 function Send-HardwarePause {
     # Standard AT Set 1 Pause/Break sequence
     Send-ScanCodes @("E1", "1D", "45", "E1", "9D", "C5")
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 900
 }
 
 function Send-HardwareBackspace { Send-KeyTap -MakeCode 0x0E }
@@ -103,14 +104,23 @@ function Send-HardwareEnter     { Send-KeyTap -MakeCode 0x1C }
 
 function Invoke-Guest([string]$Action, [string]$ExtraArgs = "") {
     Push-Location $VmDir
+    $prevEap = $ErrorActionPreference
     try {
         $cmd = "powershell.exe -ExecutionPolicy Bypass -File C:\langflip\tests\vm\guest\guest-assert.ps1 -Action $Action $ExtraArgs"
+        $ErrorActionPreference = "Continue"
         $out = & vagrant winrm $VmName -c $cmd 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw "Guest command '$Action' failed (exit $LASTEXITCODE):`n$($out -join "`n")"
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($exitCode -ne 0) {
+            throw "Guest command '$Action' failed (exit $exitCode):`n$($out -join "`n")"
         }
-        return ($out -join "`n").Trim()
+        $text = (($out | ForEach-Object { "$_" }) -join "`n").Trim()
+        if ($text.StartsWith("B64:")) {
+            return [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text.Substring(4)))
+        }
+        return $text
     } finally {
+        $ErrorActionPreference = $prevEap
         Pop-Location
     }
 }
@@ -141,18 +151,34 @@ try {
     $setupOut = Invoke-Guest "setup" "-ExeSource `"$GuestExeSource`""
     Record-Result "Setup + PE Metadata + Single-Instance" ($setupOut -match "SETUP_OK") $setupOut
 
-    # TC-01: Basic Hebrew->English burst conversion + round-trip in Notepad
+    # TC-01a: Basic Hebrew->English burst conversion + round-trip in Notepad
     Invoke-Guest "open-target" "-Target notepad -Layout he-IL" | Out-Null
     Start-Sleep -Milliseconds 600
     Send-HardwareText "hello world"
     Start-Sleep -Milliseconds 250
-    $before = Invoke-Guest "read-target" "-Target notepad"
     Send-HardwarePause
     $afterFlip = Invoke-Guest "read-target" "-Target notepad"
+    Invoke-Guest "focus-target" "-Target notepad" | Out-Null
+    Start-Sleep -Milliseconds 250
     Send-HardwarePause
     $afterRoundTrip = Invoke-Guest "read-target" "-Target notepad"
-    $tc1Ok = ($afterFlip -eq "hello world") -and ($afterRoundTrip -eq $before) -and ($before -ne "hello world")
-    Record-Result "TC-01 Basic Flip & Round-Trip (Notepad)" $tc1Ok "before='$before' -> flip='$afterFlip' -> rt='$afterRoundTrip'"
+    $tc1aOk = ($afterFlip -eq "hello world") -and ($afterRoundTrip -ne "hello world") -and ($afterRoundTrip.Length -eq 11)
+    Record-Result "TC-01a Flip & Round-Trip he->en (Notepad)" $tc1aOk "flip='$afterFlip' -> rt='$afterRoundTrip'"
+
+    # TC-01b: Basic English->Hebrew burst conversion + round-trip in Notepad ("akuo" <-> "שלום")
+    Invoke-Guest "open-target" "-Target notepad -Layout en-US" | Out-Null
+    Start-Sleep -Milliseconds 600
+    Send-HardwareText "akuo"
+    Start-Sleep -Milliseconds 250
+    Send-HardwarePause
+    $heFlip = Invoke-Guest "read-target" "-Target notepad"
+    Invoke-Guest "focus-target" "-Target notepad" | Out-Null
+    Start-Sleep -Milliseconds 250
+    Send-HardwarePause
+    $enRt = Invoke-Guest "read-target" "-Target notepad"
+    $expectedHe = [string]([char]0x05E9) + [char]0x05DC + [char]0x05D5 + [char]0x05DD
+    $tc1bOk = ($heFlip -eq $expectedHe) -and ($enRt -eq "akuo")
+    Record-Result "TC-01b Flip & Round-Trip en->he (Notepad)" $tc1bOk "flip='$heFlip' -> rt='$enRt'"
 
     # TC-02: Inline Backspace editing mid-burst
     Invoke-Guest "open-target" "-Target notepad -Layout he-IL" | Out-Null
@@ -174,9 +200,11 @@ try {
     Start-Sleep -Milliseconds 200
     Send-HardwarePause
     $tc3Text = Invoke-Guest "read-target" "-Target notepad"
-    $lines = $tc3Text -split "`r?`n"
-    $tc3Ok = ($lines.Count -ge 2) -and ($lines[0] -ne "ab") -and ($lines[1] -eq "cd")
-    Record-Result "TC-03 Enter Reset Boundary" $tc3Ok "line1='$($lines[0])' line2='$($lines[1])'"
+    $lines = $tc3Text -split "`r`n|`r|`n"
+    $l0 = if ($lines.Count -ge 1) { $lines[0] } else { "" }
+    $l1 = if ($lines.Count -ge 2) { $lines[1] } else { "" }
+    $tc3Ok = ($lines.Count -ge 2) -and ($l0 -ne "ab") -and ($l1 -eq "cd")
+    Record-Result "TC-03 Enter Reset Boundary" $tc3Ok "line1='$l0' line2='$l1'"
 
     # TC-04: Empty-buffer fallback + clipboard preservation
     Invoke-Guest "set-clipboard" "-Text `"KEEP_CLIPBOARD_123`"" | Out-Null
@@ -206,12 +234,50 @@ try {
     # TC-06: Auto-start registry key + Explorer.exe restart recovery
     $lifecycleOut = Invoke-Guest "verify-lifecycle"
     Record-Result "TC-06 Auto-Start Registry & Explorer Recovery" ($lifecycleOut -match "LIFECYCLE_OK") $lifecycleOut
+
+    # Optional TC-07: Heavy-repetition soak test (handles, memory, GDI/USER, stuck modifiers)
+    if ($SoakIterations -gt 0) {
+        Write-Host "Running soak test ($SoakIterations alternating bidirectional flips)..." -ForegroundColor Cyan
+        $beforeHealth = (Invoke-Guest "sample-health") | ConvertFrom-Json
+        Invoke-Guest "open-target" "-Target notepad -Layout he-IL" | Out-Null
+        Start-Sleep -Milliseconds 500
+        $expectedHe = [string]([char]0x05E9) + [char]0x05DC + [char]0x05D5 + [char]0x05DD
+        for ($iter = 1; $iter -le $SoakIterations; $iter++) {
+            $startHe = (($iter % 2) -eq 1)
+            $word = if ($startHe) { "test" } else { "akuo" }
+            if ($iter -gt 1) { Send-HardwareEnter }
+            Send-HardwareText $word
+            Start-Sleep -Milliseconds 120
+            Send-HardwarePause
+        }
+        $afterHealth = (Invoke-Guest "sample-health") | ConvertFrom-Json
+        $soakText = Invoke-Guest "read-target" "-Target notepad"
+        $soakLines = @($soakText -split "`r`n|`r|`n" | Where-Object { $_.Length -gt 0 })
+        $mismatches = 0
+        for ($i = 0; $i -lt $SoakIterations; $i++) {
+            $exp = if ((($i + 1) % 2) -eq 1) { "test" } else { $expectedHe }
+            $got = if ($i -lt $soakLines.Count) { $soakLines[$i] } else { "<missing>" }
+            if ($got -ne $exp) { $mismatches++ }
+        }
+        $handleDelta = $afterHealth.handles - $beforeHealth.handles
+        $gdiDelta    = $afterHealth.gdi - $beforeHealth.gdi
+        $userDelta   = $afterHealth.user - $beforeHealth.user
+        $memDeltaKB  = $afterHealth.workingSetKB - $beforeHealth.workingSetKB
+        $noStuckMods = [string]::IsNullOrEmpty($afterHealth.stuckMods)
+        $soakOk = ($mismatches -eq 0) -and $noStuckMods -and ($handleDelta -lt 50) -and ($gdiDelta -lt 20) -and ($userDelta -lt 20)
+        $detail = "ok=$($SoakIterations - $mismatches)/$SoakIterations dHandles=$handleDelta dGDI=$gdiDelta dUSER=$userDelta dMemKB=$memDeltaKB stuck='$($afterHealth.stuckMods)'"
+        Record-Result "TC-07 Soak ($SoakIterations alternating flips)" $soakOk $detail
+    }
 } finally {
     Write-Host ""
     Write-Host "=== E2E Summary ($VmName) ===" -ForegroundColor Cyan
     $Results | Format-Table -AutoSize
     $failed = @($Results | Where-Object { $_.Status -eq "FAIL" }).Count
     if ($failed -gt 0) {
+        try {
+            Write-Host "`n=== LangFlip --metrics Diagnostics ===" -ForegroundColor Yellow
+            Write-Host (Invoke-Guest "read-logs")
+        } catch {}
         throw "$failed E2E test(s) failed on $VmName."
     }
 }

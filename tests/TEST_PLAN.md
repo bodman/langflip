@@ -64,7 +64,9 @@ Different Windows UI frameworks handle `SendInput`, Backspace timing, `WM_INPUTL
 ## 4. Matrix C — Functional & Edge-Case Scenarios
 
 ### 4.1 Core Conversion & Keystroke Edge Cases
-- [ ] **Basic burst & round-trip:** Type `יקךךם 'םרךג` → press hotkey → `hello world` → press hotkey again → `יקךךם 'םרךג`.
+- [ ] **Basic burst & round-trip (both directions):**
+  - `he-IL` → `en-US`: Type `יקךךם 'םרךג` → press hotkey → `hello world` → press hotkey again → `יקךךם 'םרךג`.
+  - `en-US` → `he-IL`: Type `akuo` → press hotkey → `שלום` → press hotkey again → `akuo`.
 - [ ] **Punctuation & symbol keys:** Keys whose physical scan codes map to letters in Hebrew (e.g., `,` → `ת`, `.` → `ץ`, `/` → `.`, `;` → `ף`, `'` → `,`, `[` / `]`).
 - [ ] **Shift & CapsLock:** Mixed-case English (`Hello World!`), Shift+digits (`!@#$%`), CapsLock ON during burst, Shift held across multiple keys.
 - [ ] **Numpad keys:** Digits with `NumLock ON` (buffered) vs navigation with `NumLock OFF` (resets buffer).
@@ -106,6 +108,14 @@ Different Windows UI frameworks handle `SendInput`, Backspace timing, `WM_INPUTL
 - [ ] **`--metrics` log audit:** Run `langflip.exe --metrics`, type sensitive strings + passwords, trigger conversions/aborts/fallbacks → verify **zero keystrokes, scan codes, or clipboard text** ever appear in console output.
 - [ ] **Zero network activity:** Verify with Windows Resource Monitor / Process Monitor (or firewall block rule) that `langflip.exe` makes **0 outbound/inbound connections**.
 - [ ] **Signature & Hash verification:** After SignPath is active, verify `Get-AuthenticodeSignature langflip.exe` returns `Valid` with timestamp, and `SHA256SUMS.txt` matches.
+
+### 4.6 Soak & Heavy-Repetition Stress Testing
+- [ ] **Repeated bidirectional bursts (50–100+ cycles):** Alternate `he-IL -> en-US` and `en-US -> he-IL` flips continuously (e.g. `.\run-vm-e2e.ps1 -VmName win11 -SoakIterations 50`) — verify 100% conversion accuracy with zero dropped chars or layout desync.
+- [ ] **Repeated empty-buffer fallbacks:** Trigger 25+ consecutive empty-buffer fallbacks with clipboard content present — verify clipboard never degrades or leaks and `OpenClipboard` never stalls.
+- [ ] **Resource & handle stability:** Sample `langflip.exe` `HandleCount`, `WorkingSet64`, `GDI` objects, and `USER` objects before vs. after soak — confirm no monotonic leak.
+- [ ] **Zero stuck modifiers:** After heavy repetition, verify `GetAsyncKeyState` for `Shift`, `Ctrl`, `Alt`, and `Win` reports all keys released.
+- [ ] **Hook health & latency:** Confirm `max_hook_us` stays well under `LowLevelHooksTimeout` and `WH_KEYBOARD_LL` is never silently evicted by Windows.
+- [ ] **Settings UI open/close repetition:** Open and Save/Cancel the Settings dialog 20 times consecutively — verify zero GDI/USER handle leaks or UI freezes.
 
 ---
 

@@ -13,7 +13,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string]$ExePath
+    [string]$ExePath,
+    [int]$SoakIterations = 30
 )
 
 Set-StrictMode -Version Latest
@@ -89,6 +90,12 @@ public static class E2EWin32 {
 
     [DllImport("user32.dll")]
     public static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetGuiResources(IntPtr hProcess, uint uiFlags);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
 
     public static void TapScan(ushort scan, bool extended, bool shift) {
         if (shift) SendScan(0x2A, false, false);
@@ -346,6 +353,22 @@ try {
         "before='$before' afterEn='$afterEn'(0x$($langAfterEn.ToString('X4'))) rt='$afterRoundTrip'(0x$($langAfterHe.ToString('X4')))"
 
     # ------------------------------------------------------------------
+    # TC-05b: Basic en-US -> he-IL burst conversion + round-trip ("akuo" <-> "שלום")
+    # ------------------------------------------------------------------
+    Reset-Box "00000409" 0x0409
+    Type-PhysicalString "akuo"
+    $expectedHe = [string]([char]0x05E9) + [char]0x05DC + [char]0x05D5 + [char]0x05DD
+    Press-Pause
+    $afterHe = $box.Text
+    $langAfterHe2 = [E2EWin32]::ActiveLangId($box.Handle)
+    Press-Pause
+    $afterEnRt = $box.Text
+    $langAfterEn2 = [E2EWin32]::ActiveLangId($box.Handle)
+    Assert-Test "TC-05b" "Basic en-US -> he-IL burst conversion + round-trip" `
+        ($afterHe -eq $expectedHe -and $langAfterHe2 -eq 0x040D -and $afterEnRt -eq "akuo" -and $langAfterEn2 -eq 0x0409) `
+        "afterHe='$afterHe'(0x$($langAfterHe2.ToString('X4'))) rt='$afterEnRt'(0x$($langAfterEn2.ToString('X4')))"
+
+    # ------------------------------------------------------------------
     # TC-06: Punctuation & Shift keys (en -> he -> en)
     # ------------------------------------------------------------------
     Reset-Box "0000040D" 0x040D
@@ -412,6 +435,50 @@ try {
     Assert-Test "TC-10" "3rd-layout safety (ru-RU never destructively erased)" `
         ($ruAfter -eq $ruBefore -and $ruBefore.Length -eq 6) `
         "before='$ruBefore' after='$ruAfter'"
+
+    # ------------------------------------------------------------------
+    # TC-13: Heavy-repetition soak test (alternating he<->en flips + leak/modifier check)
+    # ------------------------------------------------------------------
+    if ($SoakIterations -gt 0) {
+        $lfProc.Refresh()
+        $beforeHandles = $lfProc.HandleCount
+        $beforeGdi     = [int][E2EWin32]::GetGuiResources($lfProc.Handle, 0)
+        $beforeUser    = [int][E2EWin32]::GetGuiResources($lfProc.Handle, 1)
+        $beforeMemKB   = [int]($lfProc.WorkingSet64 / 1KB)
+
+        Reset-Box "0000040D" 0x040D
+        $expectedHeSoak = [string]([char]0x05E9) + [char]0x05DC + [char]0x05D5 + [char]0x05DD
+        for ($iter = 1; $iter -le $SoakIterations; $iter++) {
+            $startHe = (($iter % 2) -eq 1)
+            $word = if ($startHe) { "test" } else { "akuo" }
+            if ($iter -gt 1) {
+                [E2EWin32]::TapScan(0x1C, $false, $false) # Enter
+                Pump-Events 40
+            }
+            Type-PhysicalString $word
+            Press-Pause
+        }
+
+        $soakLines = @($box.Text -split "`r`n|`r|`n" | Where-Object { $_.Length -gt 0 })
+        $mismatches = 0
+        for ($i = 0; $i -lt $SoakIterations; $i++) {
+            $exp = if ((($i + 1) % 2) -eq 1) { "test" } else { $expectedHeSoak }
+            $got = if ($i -lt $soakLines.Count) { $soakLines[$i] } else { "<missing>" }
+            if ($got -ne $exp) { $mismatches++ }
+        }
+
+        $lfProc.Refresh()
+        $dHandles = $lfProc.HandleCount - $beforeHandles
+        $dGdi     = [int][E2EWin32]::GetGuiResources($lfProc.Handle, 0) - $beforeGdi
+        $dUser    = [int][E2EWin32]::GetGuiResources($lfProc.Handle, 1) - $beforeUser
+        $dMemKB   = [int]($lfProc.WorkingSet64 / 1KB) - $beforeMemKB
+        $modVks = @(0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5)
+        $stuck = @($modVks | Where-Object { ([E2EWin32]::GetAsyncKeyState($_) -band 0x8000) -ne 0 } | ForEach-Object { "0x{0:X2}" -f $_ })
+        $soakOk = (-not $lfProc.HasExited) -and ($mismatches -eq 0) -and ($stuck.Count -eq 0) -and ($dHandles -lt 50) -and ($dGdi -lt 20) -and ($dUser -lt 20)
+        Assert-Test "TC-13" "Soak ($SoakIterations alternating he<->en flips + resource/modifier check)" `
+            $soakOk `
+            "ok=$($SoakIterations - $mismatches)/$SoakIterations dHandles=$dHandles dGDI=$dGdi dUSER=$dUser dMemKB=$dMemKB stuck='$($stuck -join ',')'"
+    }
 
     # ------------------------------------------------------------------
     # TC-11: Buffer overflow (max_buffer_len = 8 via portable config)
