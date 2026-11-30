@@ -369,6 +369,20 @@ try {
         "afterHe='$afterHe'(0x$($langAfterHe2.ToString('X4'))) rt='$afterEnRt'(0x$($langAfterEn2.ToString('X4')))"
 
     # ------------------------------------------------------------------
+    # TC-05c: Single-character burst conversion + round-trip ("a" <-> "ש")
+    # ------------------------------------------------------------------
+    Reset-Box "00000409" 0x0409
+    Type-PhysicalString "a"
+    $expectedSingleHe = [string]([char]0x05E9)
+    Press-Pause
+    $singleHe = $box.Text
+    Press-Pause
+    $singleEn = $box.Text
+    Assert-Test "TC-05c" "Single-character burst replaces cleanly without leaving original char" `
+        ($singleHe -eq $expectedSingleHe -and $singleEn -eq "a") `
+        "singleHe='$singleHe' singleEn='$singleEn'"
+
+    # ------------------------------------------------------------------
     # TC-06: Punctuation & Shift keys (en -> he -> en)
     # ------------------------------------------------------------------
     Reset-Box "0000040D" 0x040D
