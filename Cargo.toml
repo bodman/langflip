@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/langflip-core",
     "crates/langflip-platform-win",
+    "crates/langflip-platform-mac",
     "crates/langflip-app",
 ]
 

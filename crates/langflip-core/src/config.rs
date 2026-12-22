@@ -103,10 +103,17 @@ impl AppConfig {
     /// Parses and strictly validates a TOML string. Rejects unknown/invalid keys
     /// or out-of-range values rather than silently clamping.
     pub fn from_toml(src: &str) -> Result<Self, ConfigError> {
+        Self::from_toml_with_defaults(src, Self::default())
+    }
+
+    /// Like [`Self::from_toml`], but omitted fields fall back to OS-specific `defaults`
+    /// (e.g., Mac keyboards have no `Pause` key).
+    ///
+    /// The hotkey is one unit: if the file names a `key`, omitted modifiers mean "not
+    /// required" rather than inheriting the modifiers of the default hotkey.
+    pub fn from_toml_with_defaults(src: &str, defaults: Self) -> Result<Self, ConfigError> {
         let raw: RawConfig =
             toml::from_str(src).map_err(|e| ConfigError::Parse(e.to_string()))?;
-
-        let defaults = Self::default();
 
         let primary = raw
             .layouts
@@ -131,19 +138,30 @@ impl AppConfig {
             });
         }
 
+        let hotkey_defaults = if raw.hotkey.key.is_some() {
+            HotkeySpec {
+                key: defaults.hotkey.key,
+                ctrl: false,
+                alt: false,
+                shift: false,
+                meta: false,
+            }
+        } else {
+            defaults.hotkey
+        };
         let key = match raw.hotkey.key {
             Some(ref name) => parse_key_name(name).ok_or_else(|| ConfigError::InvalidField {
                 field: "hotkey.key",
                 reason: format!("unknown physical key name `{name}`"),
             })?,
-            None => defaults.hotkey.key,
+            None => hotkey_defaults.key,
         };
         let hotkey = HotkeySpec {
             key,
-            ctrl: raw.hotkey.ctrl.unwrap_or(defaults.hotkey.ctrl),
-            alt: raw.hotkey.alt.unwrap_or(defaults.hotkey.alt),
-            shift: raw.hotkey.shift.unwrap_or(defaults.hotkey.shift),
-            meta: raw.hotkey.meta.unwrap_or(defaults.hotkey.meta),
+            ctrl: raw.hotkey.ctrl.unwrap_or(hotkey_defaults.ctrl),
+            alt: raw.hotkey.alt.unwrap_or(hotkey_defaults.alt),
+            shift: raw.hotkey.shift.unwrap_or(hotkey_defaults.shift),
+            meta: raw.hotkey.meta.unwrap_or(hotkey_defaults.meta),
         };
 
         let max_buffer_len = raw
@@ -194,6 +212,15 @@ impl AppConfig {
         exe_dir: Option<&Path>,
         os_config_dir: Option<&Path>,
     ) -> Result<(Self, Option<PathBuf>), ConfigError> {
+        Self::load_with_precedence_and_defaults(exe_dir, os_config_dir, Self::default())
+    }
+
+    /// Like [`Self::load_with_precedence`], but with OS-specific `defaults`.
+    pub fn load_with_precedence_and_defaults(
+        exe_dir: Option<&Path>,
+        os_config_dir: Option<&Path>,
+        defaults: Self,
+    ) -> Result<(Self, Option<PathBuf>), ConfigError> {
         let candidates = [
             exe_dir.map(|d| d.join("langflip.toml")),
             os_config_dir.map(|d| d.join("langflip").join("langflip.toml")),
@@ -203,12 +230,12 @@ impl AppConfig {
             if path.is_file() {
                 let content = std::fs::read_to_string(&path)
                     .map_err(|e| ConfigError::Io(format!("{}: {e}", path.display())))?;
-                let cfg = Self::from_toml(&content)?;
+                let cfg = Self::from_toml_with_defaults(&content, defaults)?;
                 return Ok((cfg, Some(path)));
             }
         }
 
-        Ok((Self::default(), None))
+        Ok((defaults, None))
     }
 
     /// Serializes this validated configuration back to TOML, preserving all fields.
@@ -316,6 +343,40 @@ mod tests {
         assert_eq!(cfg.max_buffer_len, 64);
         assert_eq!(cfg.replay_delay_ms, 2);
         assert!(!cfg.toggle_on_empty_buffer);
+    }
+
+    #[test]
+    fn os_defaults_fill_omitted_fields_but_a_named_key_drops_default_modifiers() {
+        let os_defaults = AppConfig {
+            hotkey: HotkeySpec {
+                key: PhysicalKey::new(0x26, false), // L
+                ctrl: true,
+                alt: false,
+                shift: true,
+                meta: false,
+            },
+            ..AppConfig::default()
+        };
+
+        let untouched = AppConfig::from_toml_with_defaults(
+            "[behavior]\nmax_buffer_len = 64\n",
+            os_defaults.clone(),
+        )
+        .unwrap();
+        assert_eq!(untouched.hotkey, os_defaults.hotkey);
+        assert_eq!(untouched.max_buffer_len, 64);
+
+        // `key = "F9"` alone must mean plain F9, not Ctrl+Shift+F9.
+        let named =
+            AppConfig::from_toml_with_defaults("[hotkey]\nkey = \"F9\"\n", os_defaults.clone())
+                .unwrap();
+        assert_eq!(named.hotkey.key, PhysicalKey::new(0x43, false));
+        assert!(!named.hotkey.ctrl && !named.hotkey.shift);
+
+        let (loaded, path) =
+            AppConfig::load_with_precedence_and_defaults(None, None, os_defaults.clone()).unwrap();
+        assert_eq!(loaded, os_defaults);
+        assert_eq!(path, None);
     }
 
     #[test]

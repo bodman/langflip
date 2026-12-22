@@ -1,0 +1,183 @@
+// End-to-end test for the macOS adapter.
+//
+//   swiftc -o /tmp/langflip-e2e tests/e2e/macos/e2e.swift
+//   /tmp/langflip-e2e target/debug/langflip
+//
+// Needs a langflip binary built with `--features e2e-accept-injected` and the
+// Accessibility permission for both programs. Opens a text window, types into it with
+// synthetic key events, and compares the text. Do not type while it runs.
+
+import AppKit
+import Carbon
+
+let keyL = CGKeyCode(kVK_ANSI_L)
+let shalomKeys = [kVK_ANSI_A, kVK_ANSI_K, kVK_ANSI_U, kVK_ANSI_O].map { CGKeyCode($0) }
+
+func inputSource(language: String) -> TISInputSource? {
+    let filter = [kTISPropertyInputSourceType as String: kTISTypeKeyboardLayout as String]
+    let list =
+        TISCreateInputSourceList(filter as CFDictionary, true)?.takeRetainedValue()
+        as? [TISInputSource] ?? []
+    let wanted = language == "he" ? "com.apple.keylayout.Hebrew" : "com.apple.keylayout.US"
+    return list.first { source in
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
+            return false
+        }
+        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String == wanted
+    }
+}
+
+final class Harness: NSObject, NSApplicationDelegate {
+    let executable: URL
+    let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 200))
+    var window: NSWindow!
+    var langflip: Process?
+    var failures = 0
+
+    init(executable: URL) {
+        self.executable = executable
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        window = NSWindow(
+            contentRect: textView.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = textView
+        window.center()
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextCompletionEnabled = false
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(textView)
+        Thread.detachNewThread { self.runAll() }
+    }
+
+    // MARK: Helpers (test thread)
+
+    func press(_ key: CGKeyCode, flags: CGEventFlags = []) {
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down)!
+            event.flags = flags
+            event.post(tap: .cghidEventTap)
+            usleep(15_000)
+        }
+    }
+
+    func pressHotkey() {
+        press(keyL, flags: [.maskControl, .maskShift])
+    }
+
+    func select(_ language: String) {
+        DispatchQueue.main.sync {
+            _ = TISSelectInputSource(inputSource(language: language)!)
+        }
+        usleep(400_000)
+    }
+
+    func setText(_ text: String) {
+        DispatchQueue.main.sync {
+            textView.string = text
+            textView.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        }
+        // An arrow key makes LangFlip forget earlier keystrokes.
+        press(CGKeyCode(kVK_RightArrow))
+        usleep(100_000)
+    }
+
+    func expect(_ expected: String, _ name: String) {
+        var actual = ""
+        for _ in 0..<40 {
+            actual = DispatchQueue.main.sync { textView.string }
+            if actual == expected { break }
+            usleep(50_000)
+        }
+        // Catch late extra characters too.
+        usleep(150_000)
+        actual = DispatchQueue.main.sync { textView.string }
+        let passed = actual == expected
+        if !passed { failures += 1 }
+        print("\(passed ? "PASS" : "FAIL") \(name): expected \"\(expected)\", got \"\(actual)\"")
+    }
+
+    // MARK: Tests
+
+    func runAll() {
+        guard AXIsProcessTrusted() else {
+            print("FAIL: this program needs the Accessibility permission")
+            exit(2)
+        }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = ["--metrics"]
+        try! process.run()
+        langflip = process
+        sleep(3)
+        guard process.isRunning else {
+            print("FAIL: langflip exited during startup")
+            exit(1)
+        }
+
+        select("en")
+        setText("")
+        shalomKeys.forEach { press($0) }
+        expect("akuo", "typing passes through")
+        pressHotkey()
+        expect("שלום", "English to Hebrew")
+        pressHotkey()
+        expect("akuo", "round trip back to English")
+
+        select("he")
+        setText("")
+        [kVK_ANSI_H, kVK_ANSI_E, kVK_ANSI_L, kVK_ANSI_L, kVK_ANSI_O].forEach {
+            press(CGKeyCode($0))
+        }
+        expect("יקךךם", "typing Hebrew passes through")
+        pressHotkey()
+        expect("hello", "Hebrew to English")
+
+        select("en")
+        setText("keep ")
+        shalomKeys.forEach { press($0) }
+        press(CGKeyCode(kVK_Delete))
+        pressHotkey()
+        expect("keep שלו", "only the typed burst is converted")
+
+        select("en")
+        setText("first line\nakuo")
+        pressHotkey()
+        expect("first line\nשלום", "empty buffer converts the current line")
+
+        select("en")
+        setText("akuo")
+        for round in 1...10 {
+            pressHotkey()
+            expect(round % 2 == 1 ? "שלום" : "akuo", "soak round \(round)")
+        }
+
+        select("en")
+        finish()
+    }
+
+    func finish() {
+        langflip?.terminate()
+        print(failures == 0 ? "All tests passed" : "\(failures) test(s) failed")
+        exit(failures == 0 ? 0 : 1)
+    }
+}
+
+setvbuf(stdout, nil, _IOLBF, 0)
+guard CommandLine.arguments.count == 2 else {
+    print("usage: langflip-e2e <path to langflip>")
+    exit(2)
+}
+// LangFlip reads the enabled layouts at startup, so enable both before launching it.
+for language in ["en", "he"] {
+    guard let source = inputSource(language: language) else {
+        print("FAIL: no \(language) keyboard layout on this system")
+        exit(2)
+    }
+    TISEnableInputSource(source)
+}
+let harness = Harness(executable: URL(fileURLWithPath: CommandLine.arguments[1]))
+NSApplication.shared.setActivationPolicy(.regular)
+NSApplication.shared.delegate = harness
+NSApplication.shared.run()

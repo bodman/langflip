@@ -1,0 +1,54 @@
+name: macOS
+
+on:
+  pull_request:
+  push:
+    paths:
+      - "crates/**"
+      - "scripts/build-macos-app.sh"
+      - "tests/e2e/macos/**"
+      - ".github/workflows/macos.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  build:
+    name: Test & build app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: ./scripts/build-macos-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LangFlip-macos
+          path: dist/LangFlip-macos.zip
+          retention-days: 30
+
+  e2e:
+    name: E2E
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p langflip-app --features e2e-accept-injected
+      - run: swiftc -o target/debug/langflip-e2e tests/e2e/macos/e2e.swift
+      - name: Run E2E suite
+        run: |
+          printf '[layouts]\nprimary = "com.apple.keylayout.US"\nsecondary = "com.apple.keylayout.Hebrew"\n[behavior]\nauto_start = false\n' > target/debug/langflip.toml
+          ./target/debug/langflip-e2e target/debug/langflip

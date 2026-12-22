@@ -6,7 +6,10 @@ license.workspace = true
 description = "LangFlip desktop binary wiring core engine to the active OS adapter"
 
 [features]
-e2e-accept-injected = ["langflip-platform-win/e2e-accept-injected"]
+e2e-accept-injected = [
+    "langflip-platform-win/e2e-accept-injected",
+    "langflip-platform-mac/e2e-accept-injected",
+]
 
 [[bin]]
 name = "langflip"
@@ -17,3 +20,7 @@ langflip-core = { path = "../langflip-core" }
 
 [target.'cfg(windows)'.dependencies]
 langflip-platform-win = { path = "../langflip-platform-win" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+langflip-platform-mac = { path = "../langflip-platform-mac" }
+objc2 = "0.6"

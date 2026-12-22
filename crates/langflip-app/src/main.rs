@@ -1,7 +1,8 @@
 //! LangFlip desktop entry point (`T011`).
 //!
 //! Runs as a background Windows GUI-subsystem tray utility (zero console window
-//! on normal launch; attaches to parent console if `--metrics` is passed).
+//! on normal launch; attaches to parent console if `--metrics` is passed) or as a
+//! macOS menu bar app.
 
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
@@ -9,6 +10,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use langflip_core::config::AppConfig;
+
+#[cfg(target_os = "macos")]
+mod mac_main;
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod runtime;
 
 fn main() -> ExitCode {
     let metrics = std::env::args().any(|a| a == "--metrics");
@@ -23,9 +29,10 @@ fn main() -> ExitCode {
         .and_then(|p| p.parent().map(PathBuf::from));
     let os_config_dir = os_config_dir();
 
-    let (config, loaded_path) = match AppConfig::load_with_precedence(
+    let (config, loaded_path) = match AppConfig::load_with_precedence_and_defaults(
         exe_dir.as_deref(),
         os_config_dir.as_deref(),
+        os_default_config(),
     ) {
         Ok(res) => res,
         Err(err) => {
@@ -34,11 +41,11 @@ fn main() -> ExitCode {
         }
     };
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         let _ = (config, loaded_path, metrics);
         eprintln!(
-            "langflip: MVP targets Windows 11. Run `./scripts/cargo.sh test --workspace --locked` on Linux for core tests."
+            "langflip: only Windows 11 and macOS are supported. Run `./scripts/cargo.sh test --workspace --locked` on Linux for core tests."
         );
         ExitCode::SUCCESS
     }
@@ -47,6 +54,26 @@ fn main() -> ExitCode {
     {
         win_main::run(config, loaded_path, os_config_dir, metrics)
     }
+
+    #[cfg(target_os = "macos")]
+    {
+        mac_main::run(config, loaded_path, os_config_dir, metrics)
+    }
+}
+
+/// Settings used when `langflip.toml` is missing or omits them.
+fn os_default_config() -> AppConfig {
+    #[cfg(target_os = "macos")]
+    {
+        AppConfig {
+            hotkey: langflip_platform_mac::keymap::DEFAULT_HOTKEY,
+            ..AppConfig::default()
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        AppConfig::default()
+    }
 }
 
 fn os_config_dir() -> Option<PathBuf> {
@@ -54,7 +81,11 @@ fn os_config_dir() -> Option<PathBuf> {
     {
         std::env::var_os("APPDATA").map(PathBuf::from)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
@@ -66,16 +97,13 @@ fn os_config_dir() -> Option<PathBuf> {
 mod win_main {
     use std::path::PathBuf;
     use std::process::ExitCode;
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
     use std::sync::mpsc::{self, sync_channel};
-    use std::sync::{Arc, Mutex};
     use std::thread;
-    use std::time::Instant;
 
     use langflip_core::config::AppConfig;
-    use langflip_core::engine::{ConversionEngine, EngineOutcome};
-    use langflip_core::hotkey::HotkeySpec;
-    use langflip_core::layout::{LayoutPair, resolve_layouts};
+    use langflip_core::engine::ConversionEngine;
     use langflip_core::ports::{
         InputListener, LayoutController, ListenerShutdown, SettingsSnapshot, TrayHost,
     };
@@ -86,7 +114,10 @@ mod win_main {
     use langflip_platform_win::layout::WinLayoutController;
     use langflip_platform_win::tray::{SingleInstanceGuard, WinTrayHost};
 
-    const EVENT_QUEUE_CAPACITY: usize = 256;
+    use crate::runtime::{
+        EVENT_QUEUE_CAPACITY, PendingUpdate, print_config, resolve_configured_layouts, run_worker,
+        save_settings,
+    };
 
     pub fn run(
         mut config: AppConfig,
@@ -117,24 +148,14 @@ mod win_main {
             }
         };
 
-        let (resolved_pair, warnings) = resolve_layouts(&installed, &config.layouts);
-        for w in warnings {
-            eprintln!("langflip: warning: {}", w.message);
-        }
-        config.layouts = resolved_pair;
+        resolve_configured_layouts(&installed, &mut config);
 
         if let Err(err) = sync_auto_start(config.auto_start) {
             eprintln!("langflip: warning: {err}");
         }
 
         if metrics {
-            println!(
-                "langflip: active layout pair: {} <-> {} (max_buffer={}, replay_delay={}ms)",
-                config.layouts.primary,
-                config.layouts.secondary,
-                config.max_buffer_len,
-                config.replay_delay_ms
-            );
+            print_config(&config);
         }
 
         let (tx, rx) = sync_channel(EVENT_QUEUE_CAPACITY);
@@ -168,8 +189,7 @@ mod win_main {
         };
 
         // Shared live-config update slot read by the worker thread on each event.
-        let pending_update: Arc<Mutex<Option<(LayoutPair, HotkeySpec)>>> =
-            Arc::new(Mutex::new(None));
+        let pending_update = PendingUpdate::default();
         let pending_for_worker = pending_update.clone();
 
         let worker_config = config.clone();
@@ -178,60 +198,15 @@ mod win_main {
             let mut injector = WinInputInjector;
             let focus = WinFocusObserver;
 
-            while let Ok(event) = rx.recv() {
-                if let Ok(mut guard) = pending_for_worker.lock()
-                    && let Some((new_pair, new_hotkey)) = guard.take()
-                {
-                    engine.update_config(new_pair, new_hotkey);
-                }
-
-                let start = Instant::now();
-                let outcome = engine.handle_event(event, &mut injector, &mut layouts, &focus);
-                match outcome {
-                    EngineOutcome::Converted {
-                        erased,
-                        replayed,
-                        new_layout,
-                    } if metrics => {
-                        println!(
-                            "[metrics] converted: erased={erased} replayed={replayed} layout={new_layout} elapsed={}ms max_hook_us={}",
-                            start.elapsed().as_millis(),
-                            max_callback_us.load(Ordering::Relaxed)
-                        );
-                    }
-                    EngineOutcome::LayoutToggled(new_layout) if metrics => {
-                        println!(
-                            "[metrics] toggled layout -> {new_layout} elapsed={}ms",
-                            start.elapsed().as_millis()
-                        );
-                    }
-                    EngineOutcome::AbortedSwitchRejected if metrics => {
-                        println!(
-                            "[metrics] aborted: layout switch rejected/timed out elapsed={}ms",
-                            start.elapsed().as_millis()
-                        );
-                    }
-                    EngineOutcome::AbortedStale if metrics => {
-                        println!(
-                            "[metrics] aborted: stale focus/sequence elapsed={}ms",
-                            start.elapsed().as_millis()
-                        );
-                    }
-                    EngineOutcome::AbortedThirdLayout if metrics => {
-                        println!(
-                            "[metrics] aborted: active layout not in configured pair elapsed={}ms",
-                            start.elapsed().as_millis()
-                        );
-                    }
-                    EngineOutcome::FailedInjection(err) => {
-                        eprintln!("langflip: warning: {err}");
-                    }
-                    EngineOutcome::LayoutError(err) => {
-                        eprintln!("langflip: warning: layout error: {err}");
-                    }
-                    _ => {}
-                }
-            }
+            run_worker(
+                &mut engine,
+                &rx,
+                &pending_for_worker,
+                &mut injector,
+                &mut layouts,
+                &focus,
+                metrics.then_some(&*max_callback_us),
+            );
         });
 
         let initial_snapshot = SettingsSnapshot {
@@ -248,23 +223,14 @@ mod win_main {
         let tray_res = WinTrayHost.run(
             initial_snapshot,
             move |new_pair, new_hotkey, new_auto_start| {
-                let mut updated = active_config.clone();
-                updated.layouts = new_pair.clone();
-                updated.hotkey = new_hotkey;
-                updated.auto_start = new_auto_start;
-
-                let save_path = AppConfig::resolve_save_path(
+                save_settings(
+                    &mut active_config,
                     loaded_path.as_deref(),
                     os_config_dir.as_deref(),
-                )
-                .map_err(|e| e.to_string())?;
-                updated.save_to_path(&save_path).map_err(|e| e.to_string())?;
-                sync_auto_start(new_auto_start)?;
-
-                active_config = updated;
-                if let Ok(mut guard) = pending_update.lock() {
-                    *guard = Some((new_pair, new_hotkey));
-                }
+                    (new_pair, new_hotkey, new_auto_start),
+                    &pending_update,
+                    sync_auto_start,
+                )?;
                 shutdown_for_save.update_hotkey(new_hotkey);
                 Ok(())
             },

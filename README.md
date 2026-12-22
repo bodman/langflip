@@ -17,6 +17,18 @@
 
 ---
 
+## macOS (11 or later)
+
+1. Build the app with [rustup](https://rustup.rs) and the Xcode Command Line Tools: `./scripts/build-macos-app.sh`.
+2. Move `dist/LangFlip.app` to **Applications** and open it. A `⇄` icon appears in the menu bar.
+3. Allow LangFlip under **System Settings → Privacy & Security → Accessibility**. It starts working without a restart. If you rebuild the app, remove the old entry there and allow the new build.
+4. Add both languages under **System Settings → Keyboard → Input Sources**. Restart LangFlip if you add one later.
+5. Type in the wrong language, then press **Control+Shift+L**.
+
+The menu bar icon opens **Settings…** (languages, hotkey, start at login). Settings are stored in `~/Library/Application Support/langflip/langflip.toml`. See [the macOS spec](specs/007-macos-adapter/spec.md) for differences from Windows and known limitations.
+
+---
+
 ## System Tray Icon & Menu
 
 When running, LangFlip sits quietly in the Windows 11 taskbar notification area with a **blue rounded swap-arrow icon (`⇄`)** *(if Windows hides new icons by default, click the `^` arrow in the bottom-right taskbar and drag the LangFlip icon onto the taskbar to pin it)*.
@@ -64,9 +76,10 @@ Several utilities have tried to solve this over the years, each with trade-offs 
 
 ## Built in Rust with Safety & Privacy First
 
-- **Language & Architecture**: Implemented in **Rust** (pinned `1.100.0`) as a 3-crate workspace:
+- **Language & Architecture**: Implemented in **Rust** (pinned `1.100.0`) as a 4-crate workspace:
   - `langflip-core` — 100% OS-independent domain engine (key classification, hotkey matching, layout resolution, bounded buffer, injection planner, config loader) with strict TDD unit & integration tests runnable natively on Linux.
   - `langflip-platform-win` — thin Windows 11 Win32 adapter (low-level hooks, `GetGUIThreadInfo` + `WM_INPUTLANGCHANGEREQUEST` layout switching, UI Automation Omnibox selection check, native system tray & Settings dialog).
+  - `langflip-platform-mac` — thin macOS adapter (event tap, Text Input Sources, Accessibility API, menu bar item & Settings window).
   - `langflip-app` — thin GUI-subsystem binary (`langflip.exe`, no open console window).
 - **Safe Conversion Ordering**: Switches and confirms the target layout *before* sending a single Backspace, and cancels cleanly if focus or input changes — so rejected switches never delete your text.
 - **Privacy by Design**: Bounded RAM-only keystroke buffer with redacted `Debug`; keystrokes are never written to disk, sent over the network, or logged in any build.
@@ -174,11 +187,12 @@ Every change and release is verified across a **4-layer test pipeline** (see [te
   - **Spec 001**: Isolated Rust toolchain, cross-platform core engine, Windows 11 hook/injector/layout adapter (Notepad, browsers, Windows Terminal/PowerShell).
   - **Spec 002**: Browser address bar (Edge/Chrome Omnibox) inline-autocomplete detection via Windows UI Automation.
   - **Spec 003**: Native Windows 11 system tray icon, right-click menu (**Settings...** / **Exit**), live-reload Settings dialog, and single-instance guard.
+  - **Spec 007**: macOS adapter with a menu bar item and Settings window.
 - **Planned**:
   - Cursor-aware buffer editing (`Left`/`Right`/`Home`/`End`/`Delete` without resetting the burst).
   - Focus-aware multi-line buffers (`Enter` survives in multi-line editors while still resetting in terminals & single-line fields).
   - Automatic 2-layout OS discovery & Windows logon auto-start toggle.
-  - macOS and Linux platform adapters reusing `langflip-core`.
+  - Linux platform adapter reusing `langflip-core`.
 
 ---
 
