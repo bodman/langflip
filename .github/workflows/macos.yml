@@ -21,7 +21,7 @@ env:
 jobs:
   build:
     name: Test & build app
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.100.0
@@ -40,7 +40,7 @@ jobs:
 
   e2e:
     name: E2E
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -50,5 +50,5 @@ jobs:
       - run: swiftc -o target/debug/langflip-e2e tests/e2e/macos/e2e.swift
       - name: Run E2E suite
         run: |
-          printf '[layouts]\nprimary = "com.apple.keylayout.US"\nsecondary = "com.apple.keylayout.Hebrew"\n[behavior]\nauto_start = false\n' > target/debug/langflip.toml
+          printf '[behavior]\nauto_start = false\n' > target/debug/langflip.toml
           ./target/debug/langflip-e2e target/debug/langflip

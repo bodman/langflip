@@ -13,18 +13,31 @@ import Carbon
 let keyL = CGKeyCode(kVK_ANSI_L)
 let shalomKeys = [kVK_ANSI_A, kVK_ANSI_K, kVK_ANSI_U, kVK_ANSI_O].map { CGKeyCode($0) }
 
-func inputSource(language: String) -> TISInputSource? {
+func property(_ source: TISInputSource, _ key: CFString) -> AnyObject? {
+    guard let raw = TISGetInputSourceProperty(source, key) else { return nil }
+    return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
+}
+
+func keyboardLayouts(includeDisabled: Bool) -> [TISInputSource] {
     let filter = [kTISPropertyInputSourceType as String: kTISTypeKeyboardLayout as String]
-    let list =
-        TISCreateInputSourceList(filter as CFDictionary, true)?.takeRetainedValue()
-        as? [TISInputSource] ?? []
-    let wanted = language == "he" ? "com.apple.keylayout.Hebrew" : "com.apple.keylayout.US"
-    return list.first { source in
-        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else {
-            return false
-        }
-        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String == wanted
+    return TISCreateInputSourceList(filter as CFDictionary, includeDisabled)?
+        .takeRetainedValue() as? [TISInputSource] ?? []
+}
+
+/// The layout LangFlip picks for a language: the first enabled one.
+func enabledLayout(_ language: String) -> TISInputSource? {
+    keyboardLayouts(includeDisabled: false).first { source in
+        (property(source, kTISPropertyInputSourceLanguages) as? [String])?.first == language
     }
+}
+
+let originalSource = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+var addedSources: [TISInputSource] = []
+
+/// Puts the user's keyboard settings back.
+func restoreInputSources() {
+    TISSelectInputSource(originalSource)
+    addedSources.forEach { _ = TISDisableInputSource($0) }
 }
 
 final class Harness: NSObject, NSApplicationDelegate {
@@ -68,7 +81,7 @@ final class Harness: NSObject, NSApplicationDelegate {
 
     func select(_ language: String) {
         DispatchQueue.main.sync {
-            _ = TISSelectInputSource(inputSource(language: language)!)
+            _ = TISSelectInputSource(enabledLayout(language)!)
         }
         usleep(400_000)
     }
@@ -103,6 +116,7 @@ final class Harness: NSObject, NSApplicationDelegate {
     func runAll() {
         guard AXIsProcessTrusted() else {
             print("FAIL: this program needs the Accessibility permission")
+            DispatchQueue.main.sync { restoreInputSources() }
             exit(2)
         }
         let process = Process()
@@ -112,7 +126,8 @@ final class Harness: NSObject, NSApplicationDelegate {
         langflip = process
         sleep(3)
         guard process.isRunning else {
-            print("FAIL: langflip exited during startup")
+            print("FAIL: langflip exited during startup (is another copy running?)")
+            DispatchQueue.main.sync { restoreInputSources() }
             exit(1)
         }
 
@@ -159,6 +174,7 @@ final class Harness: NSObject, NSApplicationDelegate {
 
     func finish() {
         langflip?.terminate()
+        DispatchQueue.main.sync { restoreInputSources() }
         print(failures == 0 ? "All tests passed" : "\(failures) test(s) failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -170,12 +186,17 @@ guard CommandLine.arguments.count == 2 else {
     exit(2)
 }
 // LangFlip reads the enabled layouts at startup, so enable both before launching it.
-for language in ["en", "he"] {
-    guard let source = inputSource(language: language) else {
+for (language, id) in [("en", "com.apple.keylayout.US"), ("he", "com.apple.keylayout.Hebrew")]
+where enabledLayout(language) == nil {
+    let source = keyboardLayouts(includeDisabled: true).first {
+        property($0, kTISPropertyInputSourceID) as? String == id
+    }
+    guard let source else {
         print("FAIL: no \(language) keyboard layout on this system")
         exit(2)
     }
     TISEnableInputSource(source)
+    addedSources.append(source)
 }
 let harness = Harness(executable: URL(fileURLWithPath: CommandLine.arguments[1]))
 NSApplication.shared.setActivationPolicy(.regular)
