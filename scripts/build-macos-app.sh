@@ -29,7 +29,8 @@ for target in "${TARGETS[@]}"; do
 done
 
 rm -rf "${APP}" dist/LangFlip-macos.zip
-mkdir -p "${APP}/Contents/MacOS"
+mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+cp crates/langflip-app/LangFlip.icns "${APP}/Contents/Resources/"
 lipo -create -output "${APP}/Contents/MacOS/langflip" "${BINARIES[@]}"
 
 cat > "${APP}/Contents/Info.plist" <<PLIST
@@ -39,6 +40,8 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleExecutable</key>
     <string>langflip</string>
+    <key>CFBundleIconFile</key>
+    <string>LangFlip</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.bodman.langflip</string>
     <key>CFBundleName</key>

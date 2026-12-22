@@ -25,7 +25,7 @@
 4. Add both languages under **System Settings → Keyboard → Input Sources**. Restart LangFlip if you add one later.
 5. Type in the wrong language, then press **Control+Shift+L**.
 
-The menu bar icon opens **Settings…** (languages, hotkey, start at login). Settings are stored in `~/Library/Application Support/langflip/langflip.toml`. See [the macOS spec](specs/007-macos-adapter/spec.md) for differences from Windows and known limitations.
+The menu bar icon opens **Settings…** (languages, hotkey, start at login). If a full menu bar hides the icon, open LangFlip again from Applications to show Settings. Settings are stored in `~/Library/Application Support/langflip/langflip.toml`. See [the macOS spec](specs/007-macos-adapter/spec.md) for differences from Windows and known limitations.
 
 ---
 

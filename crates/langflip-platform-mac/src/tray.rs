@@ -11,7 +11,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSButton,
+    NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSButton,
     NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuDelegate, NSMenuItem,
     NSPopUpButton, NSStatusBar, NSStatusItem, NSTextField, NSVariableStatusItemLength, NSView,
     NSWindow, NSWindowStyleMask, NSWorkspace,
@@ -57,6 +57,16 @@ define_class!(
 
     unsafe impl NSObjectProtocol for MenuController {}
 
+    unsafe impl NSApplicationDelegate for MenuController {
+        /// Opening the running app again shows Settings, because the menu bar item can be
+        /// hidden behind the camera housing when the menu bar is full.
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn should_handle_reopen(&self, _app: &NSApplication, _has_visible_windows: bool) -> bool {
+            self.show_settings();
+            false
+        }
+    }
+
     unsafe impl NSMenuDelegate for MenuController {
         #[unsafe(method(menuWillOpen:))]
         fn menu_will_open(&self, _menu: &NSMenu) {
@@ -77,15 +87,7 @@ define_class!(
 
         #[unsafe(method(openSettings:))]
         fn open_settings(&self, _sender: Option<&NSObject>) {
-            let settings = self.ivars().window.get_or_init(|| self.build_window());
-            // Keep unsaved edits if the window is already open.
-            if !settings.window.isVisible() {
-                self.fill_window(settings);
-                settings.window.center();
-            }
-            #[allow(deprecated)] // `activate` needs macOS 14.
-            NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
-            settings.window.makeKeyAndOrderFront(None);
+            self.show_settings();
         }
 
         #[unsafe(method(saveSettings:))]
@@ -122,6 +124,18 @@ define_class!(
 );
 
 impl MenuController {
+    fn show_settings(&self) {
+        let settings = self.ivars().window.get_or_init(|| self.build_window());
+        // Keep unsaved edits if the window is already open.
+        if !settings.window.isVisible() {
+            self.fill_window(settings);
+            settings.window.center();
+        }
+        #[allow(deprecated)] // `activate` needs macOS 14.
+        NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
+        settings.window.makeKeyAndOrderFront(None);
+    }
+
     fn build_menu(&self) {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
@@ -216,7 +230,7 @@ impl MenuController {
             content.addSubview(&button);
             button
         };
-        let push_button = |label: &str, action: Sel, key: &str, x: f64| {
+        let push_button = |label: &str, action: Sel, key: &str, x: f64, width: f64| {
             // SAFETY: `action` is implemented by `self`, which lives until the app exits.
             let button = unsafe {
                 NSButton::buttonWithTitle_target_action(
@@ -227,7 +241,7 @@ impl MenuController {
                 )
             };
             button.setKeyEquivalent(&NSString::from_str(key));
-            button.setFrame(rect(x, 14.0, 90.0, 32.0));
+            button.setFrame(rect(x, 14.0, width, 32.0));
             content.addSubview(&button);
         };
 
@@ -239,8 +253,9 @@ impl MenuController {
         let shift = checkbox("Shift", FIELD_X, 88.0, 120.0);
         let meta = checkbox("Command", FIELD_X + 124.0, 88.0, 120.0);
         let auto_start = checkbox("Start at login", FIELD_X, 56.0, FIELD_WIDTH);
-        push_button("Cancel", sel!(cancelSettings:), "\u{1b}", WIDTH - 204.0);
-        push_button("Save", sel!(saveSettings:), "\r", WIDTH - 108.0);
+        push_button("Cancel", sel!(cancelSettings:), "\u{1b}", WIDTH - 204.0, 90.0);
+        push_button("Quit LangFlip", sel!(quit:), "", 14.0, 120.0);
+        push_button("Save", sel!(saveSettings:), "\r", WIDTH - 108.0, 90.0);
 
         let settings = self.ivars().settings.borrow();
         for popup in [&primary, &secondary] {
@@ -392,6 +407,7 @@ impl TrayHost for MacTrayHost {
             window: OnceCell::new(),
         });
         let controller: Retained<MenuController> = unsafe { msg_send![super(controller), init] };
+        app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
         controller.build_menu();
         app.run();
         Ok(())
