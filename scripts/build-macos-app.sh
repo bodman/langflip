@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Builds dist/LangFlip.app, a universal (Apple Silicon + Intel) menu bar app, and
-# dist/LangFlip-macos.zip. Run on macOS with rustup and the Xcode Command Line Tools.
+# dist/LangFlip-macos.dmg. Run on macOS with rustup and the Xcode Command Line Tools.
 #
 # The app gets an ad-hoc signature by default. macOS ties the Accessibility permission
 # to that exact build, so every rebuild needs the permission again. Set
@@ -19,6 +19,7 @@ fi
 export MACOSX_DEPLOYMENT_TARGET=11.0
 TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
 APP="dist/LangFlip.app"
+DMG="dist/LangFlip-macos.dmg"
 VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
 
 BINARIES=()
@@ -28,7 +29,7 @@ for target in "${TARGETS[@]}"; do
   BINARIES+=("target/${target}/release/langflip")
 done
 
-rm -rf "${APP}" dist/LangFlip-macos.zip
+rm -rf "${APP}" "${DMG}"
 mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
 cp crates/langflip-app/LangFlip.icns "${APP}/Contents/Resources/"
 lipo -create -output "${APP}/Contents/MacOS/langflip" "${BINARIES[@]}"
@@ -65,5 +66,16 @@ plutil -lint "${APP}/Contents/Info.plist"
 
 codesign --force --sign "${CODESIGN_IDENTITY:--}" "${APP}"
 codesign --verify --strict "${APP}"
-ditto -c -k --keepParent "${APP}" dist/LangFlip-macos.zip
-echo "Built ${APP} and dist/LangFlip-macos.zip (version ${VERSION})"
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "${STAGE}"' EXIT
+ditto "${APP}" "${STAGE}/LangFlip.app"
+ln -s /Applications "${STAGE}/Applications"
+# hdiutil sometimes fails with "Resource busy" while macOS scans the new files.
+for attempt in 1 2 3; do
+  hdiutil create -quiet -ov -volname LangFlip -srcfolder "${STAGE}" -fs HFS+ -format UDZO "${DMG}" && break
+  [[ "${attempt}" -lt 3 ]] || exit 1
+  sleep 3
+done
+hdiutil verify -quiet "${DMG}"
+echo "Built ${APP} and ${DMG} (version ${VERSION})"

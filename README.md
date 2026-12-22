@@ -19,11 +19,13 @@
 
 ## macOS (11 or later)
 
-1. Build the app with [rustup](https://rustup.rs) and the Xcode Command Line Tools: `./scripts/build-macos-app.sh`.
-2. Move `dist/LangFlip.app` to **Applications** and open it. A `⇄` icon appears in the menu bar.
-3. Allow LangFlip under **System Settings → Privacy & Security → Accessibility**. It starts working without a restart. If you rebuild the app, remove the old entry there and allow the new build.
+1. Download `LangFlip-macos.dmg` from the [Releases page](../../releases), open it, and drag LangFlip to **Applications**.
+2. Open LangFlip. The app is not notarized by Apple, so macOS blocks the first launch: go to **System Settings → Privacy & Security** and click **Open Anyway**. A `⇄` icon then appears in the menu bar.
+3. Allow LangFlip under **System Settings → Privacy & Security → Accessibility**. It starts working without a restart. After an update, remove the old entry there and allow the new version.
 4. Add both languages under **System Settings → Keyboard → Input Sources**. Restart LangFlip if you add one later.
 5. Type in the wrong language, then press **Control+Shift+L**.
+
+To build the app and the disk image yourself, install [rustup](https://rustup.rs) and the Xcode Command Line Tools, then run `./scripts/build-macos-app.sh`.
 
 The menu bar icon opens **Settings…** (languages, hotkey, start at login). If a full menu bar hides the icon, open LangFlip again from Applications to show Settings. Settings are stored in `~/Library/Application Support/langflip/langflip.toml`. See [the macOS spec](specs/007-macos-adapter/spec.md) for differences from Windows and known limitations.
 
