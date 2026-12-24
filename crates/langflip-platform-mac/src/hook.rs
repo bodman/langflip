@@ -243,7 +243,9 @@ impl TapContext {
 
     fn handle_key(&self, event_type: CGEventType, event: &CGEvent) -> bool {
         let field = |field| CGEvent::integer_value_field(Some(event), field);
-        if field(CGEventField::EventSourceUserData) == LANGFLIP_INJECTED_MARKER {
+        if field(CGEventField::EventSourceUserData) == LANGFLIP_INJECTED_MARKER
+            || self.state.recording_hotkey()
+        {
             return false;
         }
 
@@ -291,7 +293,14 @@ impl TapContext {
             if matcher.is_held() && matcher.spec().key == key {
                 return true;
             }
-            match matcher.on_key_down(key, modifiers) {
+            // A repeat without a seen first press is the tail of a hotkey recording.
+            let is_repeat = field(CGEventField::KeyboardEventAutorepeat) != 0;
+            let decision = if is_repeat {
+                HotkeyDecision::PassThrough
+            } else {
+                matcher.on_key_down(key, modifiers)
+            };
+            match decision {
                 HotkeyDecision::SwallowRepeat => return true,
                 HotkeyDecision::Trigger => {
                     // The trigger does not advance `latest_seq`; see `ConversionEngine`.

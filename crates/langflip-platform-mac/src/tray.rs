@@ -1,23 +1,26 @@
 //! Menu bar item and Settings window (AppKit).
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ptr::{self, NonNull};
 use std::sync::Arc;
 
+use block2::RcBlock;
 use langflip_core::hotkey::HotkeySpec;
-use langflip_core::key::{SUPPORTED_HOTKEY_NAMES, key_name_for, parse_key_name};
 use langflip_core::layout::{LayoutId, LayoutPair};
 use langflip_core::ports::{SettingsSnapshot, TrayHost};
 use objc2::rc::Retained;
-use objc2::runtime::{NSObjectProtocol, ProtocolObject, Sel};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::{DefinedClass, MainThreadMarker, Message, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType, NSButton,
-    NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuDelegate, NSMenuItem,
+    NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventMask, NSEventType, NSImage, NSMenu, NSMenuDelegate, NSMenuItem,
     NSPopUpButton, NSStatusBar, NSStatusItem, NSTextField, NSVariableStatusItemLength, NSView,
-    NSWindow, NSWindowStyleMask, NSWorkspace,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string};
+use objc2_foundation::{NSNotification, NSObject, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string};
 
+use crate::keymap;
+use crate::shortcut::{Recorded, held_label, hotkey_label, record};
 use crate::state::SharedState;
 
 const ACCESSIBILITY_SETTINGS_URL: &str =
@@ -30,11 +33,7 @@ struct SettingsWindow {
     window: Retained<NSWindow>,
     primary: Retained<NSPopUpButton>,
     secondary: Retained<NSPopUpButton>,
-    key: Retained<NSPopUpButton>,
-    ctrl: Retained<NSButton>,
-    alt: Retained<NSButton>,
-    shift: Retained<NSButton>,
-    meta: Retained<NSButton>,
+    hotkey: Retained<NSButton>,
     auto_start: Retained<NSButton>,
 }
 
@@ -46,6 +45,10 @@ struct ControllerIvars {
     status_item: OnceCell<Retained<NSStatusItem>>,
     permission_item: OnceCell<Retained<NSMenuItem>>,
     window: OnceCell<SettingsWindow>,
+    /// Hotkey shown in the window, saved only when the user clicks Save.
+    chosen_hotkey: Cell<HotkeySpec>,
+    /// Event monitor that is installed while a hotkey is being recorded.
+    recorder: RefCell<Option<Retained<AnyObject>>>,
 }
 
 define_class!(
@@ -64,6 +67,13 @@ define_class!(
         fn should_handle_reopen(&self, _app: &NSApplication, _has_visible_windows: bool) -> bool {
             self.show_settings();
             false
+        }
+    }
+
+    unsafe impl NSWindowDelegate for MenuController {
+        #[unsafe(method(windowDidResignKey:))]
+        fn window_did_resign_key(&self, _notification: &NSNotification) {
+            self.stop_recording();
         }
     }
 
@@ -90,8 +100,18 @@ define_class!(
             self.show_settings();
         }
 
+        #[unsafe(method(recordHotkey:))]
+        fn record_hotkey(&self, _sender: Option<&NSObject>) {
+            if self.ivars().recorder.borrow().is_some() {
+                self.stop_recording();
+            } else {
+                self.start_recording();
+            }
+        }
+
         #[unsafe(method(saveSettings:))]
         fn save_settings(&self, _sender: Option<&NSObject>) {
+            self.stop_recording();
             let Some(settings) = self.ivars().window.get() else {
                 return;
             };
@@ -134,6 +154,65 @@ impl MenuController {
         #[allow(deprecated)] // `activate` needs macOS 14.
         NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
         settings.window.makeKeyAndOrderFront(None);
+    }
+
+    fn start_recording(&self) {
+        let controller = self.retain();
+        let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+            // SAFETY: AppKit passes a valid event for the duration of the call.
+            controller.handle_recorded_event(unsafe { event.as_ref() });
+            ptr::null_mut()
+        });
+        // SAFETY: The handler returns null, which discards the event.
+        let monitor = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+                NSEventMask::KeyDown | NSEventMask::FlagsChanged,
+                &handler,
+            )
+        };
+        if monitor.is_some() {
+            self.ivars().recorder.replace(monitor);
+            self.ivars().state.set_recording_hotkey(true);
+            self.set_hotkey_title("Press the new hotkey…");
+        }
+    }
+
+    /// Ends recording, if active, and shows the chosen hotkey.
+    fn stop_recording(&self) {
+        let Some(monitor) = self.ivars().recorder.take() else {
+            return;
+        };
+        // SAFETY: `monitor` came from `addLocalMonitorForEventsMatchingMask_handler`.
+        unsafe { NSEvent::removeMonitor(&monitor) };
+        self.ivars().state.set_recording_hotkey(false);
+        self.set_hotkey_title(&hotkey_label(self.ivars().chosen_hotkey.get()));
+    }
+
+    fn handle_recorded_event(&self, event: &NSEvent) {
+        let flags = event.modifierFlags().0 as u64;
+        if event.r#type() == NSEventType::FlagsChanged {
+            let held = held_label(keymap::modifiers_from_flags(flags));
+            if held.is_empty() {
+                self.set_hotkey_title("Press the new hotkey…");
+            } else {
+                self.set_hotkey_title(&format!("{held}…"));
+            }
+            return;
+        }
+        match record(event.keyCode(), flags) {
+            Recorded::Hotkey(hotkey) => {
+                self.ivars().chosen_hotkey.set(hotkey);
+                self.stop_recording();
+            }
+            Recorded::Cancelled => self.stop_recording(),
+            Recorded::Rejected(reason) => self.set_hotkey_title(reason),
+        }
+    }
+
+    fn set_hotkey_title(&self, title: &str) {
+        if let Some(settings) = self.ivars().window.get() {
+            settings.hotkey.setTitle(&NSString::from_str(title));
+        }
     }
 
     fn build_menu(&self) {
@@ -182,7 +261,7 @@ impl MenuController {
 
     fn build_window(&self) -> SettingsWindow {
         const WIDTH: f64 = 400.0;
-        const HEIGHT: f64 = 262.0;
+        const HEIGHT: f64 = 218.0;
         const LABEL_X: f64 = 20.0;
         const LABEL_WIDTH: f64 = 100.0;
         const FIELD_X: f64 = 128.0;
@@ -204,10 +283,13 @@ impl MenuController {
         window.setTitle(ns_string!("LangFlip Settings"));
         let content = NSView::initWithFrame(NSView::alloc(mtm), rect(0.0, 0.0, WIDTH, HEIGHT));
 
-        let popup = |label: &str, y: f64| {
-            let text = NSTextField::labelWithString(&NSString::from_str(label), mtm);
-            text.setFrame(rect(LABEL_X, y + 4.0, LABEL_WIDTH, 18.0));
-            content.addSubview(&text);
+        let label = |text: &str, y: f64| {
+            let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+            label.setFrame(rect(LABEL_X, y, LABEL_WIDTH, 18.0));
+            content.addSubview(&label);
+        };
+        let popup = |title: &str, y: f64| {
+            label(title, y + 4.0);
             let popup = NSPopUpButton::initWithFrame_pullsDown(
                 NSPopUpButton::alloc(mtm),
                 rect(FIELD_X, y, FIELD_WIDTH, 26.0),
@@ -230,7 +312,7 @@ impl MenuController {
             content.addSubview(&button);
             button
         };
-        let push_button = |label: &str, action: Sel, key: &str, x: f64, width: f64| {
+        let push_button = |label: &str, action: Sel, key: &str, x: f64, y: f64, width: f64| {
             // SAFETY: `action` is implemented by `self`, which lives until the app exits.
             let button = unsafe {
                 NSButton::buttonWithTitle_target_action(
@@ -241,21 +323,28 @@ impl MenuController {
                 )
             };
             button.setKeyEquivalent(&NSString::from_str(key));
-            button.setFrame(rect(x, 14.0, width, 32.0));
+            button.setFrame(rect(x, y, width, 32.0));
             content.addSubview(&button);
+            button
         };
 
-        let primary = popup("Language 1", 216.0);
-        let secondary = popup("Language 2", 182.0);
-        let key = popup("Hotkey", 138.0);
-        let ctrl = checkbox("Control", FIELD_X, 112.0, 120.0);
-        let alt = checkbox("Option", FIELD_X + 124.0, 112.0, 120.0);
-        let shift = checkbox("Shift", FIELD_X, 88.0, 120.0);
-        let meta = checkbox("Command", FIELD_X + 124.0, 88.0, 120.0);
+        let primary = popup("Language 1", 172.0);
+        let secondary = popup("Language 2", 138.0);
+        label("Hotkey", 101.0);
+        // Push buttons draw inside their frame, so widen it to line up with the menus.
+        let hotkey = push_button(
+            "",
+            sel!(recordHotkey:),
+            "",
+            FIELD_X - 4.0,
+            94.0,
+            FIELD_WIDTH + 8.0,
+        );
+        hotkey.setToolTip(Some(ns_string!("Click, then press the keys you want to use")));
         let auto_start = checkbox("Start at login", FIELD_X, 56.0, FIELD_WIDTH);
-        push_button("Cancel", sel!(cancelSettings:), "\u{1b}", WIDTH - 204.0, 90.0);
-        push_button("Quit LangFlip", sel!(quit:), "", 14.0, 120.0);
-        push_button("Save", sel!(saveSettings:), "\r", WIDTH - 108.0, 90.0);
+        push_button("Cancel", sel!(cancelSettings:), "\u{1b}", WIDTH - 204.0, 14.0, 90.0);
+        push_button("Quit LangFlip", sel!(quit:), "", 14.0, 14.0, 120.0);
+        push_button("Save", sel!(saveSettings:), "\r", WIDTH - 108.0, 14.0, 90.0);
 
         let settings = self.ivars().settings.borrow();
         for popup in [&primary, &secondary] {
@@ -263,25 +352,14 @@ impl MenuController {
                 popup.addItemWithTitle(&NSString::from_str(&layout.display_name));
             }
         }
-        for name in SUPPORTED_HOTKEY_NAMES {
-            let title = match *name {
-                "Pause" => "F15 (Pause)",
-                "ScrollLock" => "F14 (Scroll Lock)",
-                other => other,
-            };
-            key.addItemWithTitle(&NSString::from_str(title));
-        }
 
         window.setContentView(Some(&content));
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
         SettingsWindow {
             window,
             primary,
             secondary,
-            key,
-            ctrl,
-            alt,
-            shift,
-            meta,
+            hotkey,
             auto_start,
         }
     }
@@ -301,15 +379,10 @@ impl MenuController {
         window
             .secondary
             .selectItemAtIndex(layout_index(&settings.layouts.secondary));
-        let key_index = key_name_for(settings.hotkey.key)
-            .and_then(|name| SUPPORTED_HOTKEY_NAMES.iter().position(|n| *n == name));
+        self.ivars().chosen_hotkey.set(settings.hotkey);
         window
-            .key
-            .selectItemAtIndex(key_index.map_or(-1, |i| i as isize));
-        set_checked(&window.ctrl, settings.hotkey.ctrl);
-        set_checked(&window.alt, settings.hotkey.alt);
-        set_checked(&window.shift, settings.hotkey.shift);
-        set_checked(&window.meta, settings.hotkey.meta);
+            .hotkey
+            .setTitle(&NSString::from_str(&hotkey_label(settings.hotkey)));
         set_checked(&window.auto_start, settings.auto_start);
     }
 
@@ -330,24 +403,7 @@ impl MenuController {
             return Err("Choose two different languages.".into());
         }
 
-        let name = usize::try_from(window.key.indexOfSelectedItem())
-            .ok()
-            .and_then(|i| SUPPORTED_HOTKEY_NAMES.get(i))
-            .ok_or("Choose a hotkey.")?;
-        let hotkey = HotkeySpec {
-            key: parse_key_name(name).ok_or("Choose a hotkey.")?,
-            ctrl: is_checked(&window.ctrl),
-            alt: is_checked(&window.alt),
-            shift: is_checked(&window.shift),
-            meta: is_checked(&window.meta),
-        };
-        let types_text = name.len() == 1 || *name == "Space";
-        if types_text && !(hotkey.ctrl || hotkey.alt || hotkey.meta) {
-            return Err(format!(
-                "Add Control, Option, or Command to {name}, or you could no longer type it."
-            ));
-        }
-
+        let hotkey = self.ivars().chosen_hotkey.get();
         let auto_start = is_checked(&window.auto_start);
         (self.ivars().on_save.borrow_mut())(layouts.clone(), hotkey, auto_start)?;
         settings.layouts = layouts;
@@ -399,6 +455,8 @@ impl TrayHost for MacTrayHost {
 
         let controller = MenuController::alloc(mtm).set_ivars(ControllerIvars {
             state: self.state,
+            chosen_hotkey: Cell::new(initial.hotkey),
+            recorder: RefCell::new(None),
             settings: RefCell::new(initial),
             on_save: RefCell::new(Box::new(on_save)),
             on_exit: RefCell::new(Some(Box::new(on_exit))),

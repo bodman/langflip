@@ -111,6 +111,77 @@ final class Harness: NSObject, NSApplicationDelegate {
         print("\(passed ? "PASS" : "FAIL") \(name): expected \"\(expected)\", got \"\(actual)\"")
     }
 
+    // MARK: Settings window (through the Accessibility API)
+
+    func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return value
+    }
+
+    /// First button or menu item below `root` with one of these titles.
+    func find(_ titles: [String], under root: AXUIElement) -> AXUIElement? {
+        if let title = attribute(root, kAXTitleAttribute) as? String, titles.contains(title),
+            [kAXButtonRole, kAXMenuItemRole].contains(attribute(root, kAXRoleAttribute) as? String)
+        {
+            return root
+        }
+        let children = attribute(root, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        return children.lazy.compactMap { self.find(titles, under: $0) }.first
+    }
+
+    func waitFor(_ titles: [String], in attributeName: String) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(langflip!.processIdentifier)
+        for _ in 0..<40 {
+            var roots: [AXUIElement] = []
+            if let list = attribute(app, attributeName) as? [AXUIElement] {
+                roots = list
+            } else if let single = attribute(app, attributeName) {
+                roots = [single as! AXUIElement]
+            }
+            if let found = roots.lazy.compactMap({ self.find(titles, under: $0) }).first {
+                return found
+            }
+            usleep(50_000)
+        }
+        return nil
+    }
+
+    func click(_ title: String, in attributeName: String = kAXWindowsAttribute) {
+        guard let element = waitFor([title], in: attributeName) else {
+            check(false, "find \"\(title)\"")
+            return
+        }
+        AXUIElementPerformAction(element, kAXPressAction as CFString)
+        usleep(300_000)
+    }
+
+    func check(_ passed: Bool, _ name: String) {
+        if !passed { failures += 1 }
+        print("\(passed ? "PASS" : "FAIL") \(name)")
+    }
+
+    /// Records a hotkey in Settings, saves it, and returns to the text window.
+    func changeHotkey(from old: String, to new: String, key: CGKeyCode, flags: CGEventFlags) {
+        click("Settings…", in: "AXExtrasMenuBar")
+        click(old)
+        check(
+            waitFor(["Press the new hotkey…"], in: kAXWindowsAttribute) != nil,
+            "clicking the hotkey starts recording")
+        press(CGKeyCode(kVK_ANSI_K))
+        check(
+            waitFor(["Add ⌃, ⌥, or ⌘"], in: kAXWindowsAttribute) != nil,
+            "a letter without a modifier is rejected")
+        press(key, flags: flags)
+        check(waitFor([new], in: kAXWindowsAttribute) != nil, "\(new) is recorded")
+        click("Save")
+        DispatchQueue.main.sync {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+        usleep(500_000)
+    }
+
     // MARK: Tests
 
     func runAll() {
@@ -167,6 +238,21 @@ final class Harness: NSObject, NSApplicationDelegate {
             pressHotkey()
             expect(round % 2 == 1 ? "שלום" : "akuo", "soak round \(round)")
         }
+
+        changeHotkey(
+            from: "⌃⇧L", to: "⌃⌥K", key: CGKeyCode(kVK_ANSI_K),
+            flags: [.maskControl, .maskAlternate])
+        select("en")
+        setText("")
+        shalomKeys.forEach { press($0) }
+        press(CGKeyCode(kVK_ANSI_K), flags: [.maskControl, .maskAlternate])
+        expect("שלום", "the recorded hotkey converts")
+        // Recording must also accept the hotkey that is in use.
+        changeHotkey(
+            from: "⌃⌥K", to: "⌃⌥K", key: CGKeyCode(kVK_ANSI_K),
+            flags: [.maskControl, .maskAlternate])
+        changeHotkey(
+            from: "⌃⌥K", to: "⌃⇧L", key: keyL, flags: [.maskControl, .maskShift])
 
         select("en")
         finish()
