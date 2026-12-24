@@ -42,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "langflip-app"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "langflip-core",
  "langflip-platform-mac",
@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "langflip-core"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "serde",
  "toml",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "langflip-platform-mac"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "dispatch2",
  "langflip-core",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "langflip-platform-win"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "langflip-core",
  "windows",

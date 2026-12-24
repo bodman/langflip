@@ -44,8 +44,8 @@ jobs:
           TODAY="$(date -u +%Y-%m-%d)"
           RELEASES_JSON="$(gh api --paginate "repos/${REPO}/releases")"
 
-          TOTAL="$(echo "${RELEASES_JSON}" | jq -s 'add | [.[].assets[] | select(.name == "langflip.exe") | .download_count] | add // 0')"
-          BY_RELEASE="$(echo "${RELEASES_JSON}" | jq -sr 'add | [.[] | {tag: .tag_name, count: ([.assets[] | select(.name == "langflip.exe") | .download_count] | add // 0)} | "\(.tag):\(.count)"] | join(";")')"
+          TOTAL="$(echo "${RELEASES_JSON}" | jq -s 'add | [.[].assets[] | select(.name == "langflip.exe" or .name == "LangFlip-macos.dmg") | .download_count] | add // 0')"
+          BY_RELEASE="$(echo "${RELEASES_JSON}" | jq -sr 'add | [.[] | {tag: .tag_name, count: ([.assets[] | select(.name == "langflip.exe" or .name == "LangFlip-macos.dmg") | .download_count] | add // 0)} | "\(.tag):\(.count)"] | join(";")')"
 
           # Remove existing row for TODAY (idempotent if re-run on the same UTC day).
           grep -v "^${TODAY}," "${CSV}" > "${CSV}.tmp" || true

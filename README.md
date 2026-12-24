@@ -6,24 +6,25 @@
 
 ---
 
-## Download & Quick Start (Windows 11)
+## Download & Quick Start
 
-- **Direct Download**: **[Download `langflip.exe` (Windows 11, x64)](https://github.com/bodman/langflip/releases/latest/download/langflip.exe)** (~2.8 MB, standalone binary, zero runtime dependencies)
-- **All Releases**: [GitHub Releases](https://github.com/bodman/langflip/releases/latest)
+- **Windows 11 (x64)**: **[Download `langflip.exe`](https://github.com/bodman/langflip/releases/latest/download/langflip.exe)** (~2.8 MB, standalone binary, zero runtime dependencies)
+- **macOS 11+ (Apple Silicon & Intel)**: **[Download `LangFlip-macos.dmg`](https://github.com/bodman/langflip/releases/latest/download/LangFlip-macos.dmg)** (universal binary)
+- **All Releases & Checksums**: [GitHub Releases](https://github.com/bodman/langflip/releases/latest)
+
+### Windows 11
 
 1. Download `langflip.exe` and double-click it (if Windows SmartScreen prompts for an unsigned open-source executable, click **More info → Run anyway**).
 2. LangFlip starts silently in your **Windows 11 system tray** (no console window).
 3. Start typing anywhere (Notepad, Edge/Chrome, Windows Terminal, PowerShell, CMD) — if you realize you're in the wrong language, hit **`Pause/Break`** to flip the text and switch layouts in-place.
 
----
+### macOS (11 or later)
 
-## macOS (11 or later)
-
-1. Download `LangFlip-macos.dmg` from the [Releases page](../../releases), open it, and drag LangFlip to **Applications**.
+1. Download `LangFlip-macos.dmg`, open it, and drag LangFlip to **Applications**.
 2. Open LangFlip. The app is not notarized by Apple, so macOS blocks the first launch: go to **System Settings → Privacy & Security** and click **Open Anyway**. A `⇄` icon then appears in the menu bar.
 3. Allow LangFlip under **System Settings → Privacy & Security → Accessibility**. It starts working without a restart. After an update, remove the old entry there and allow the new version.
 4. Add both languages under **System Settings → Keyboard → Input Sources**. Restart LangFlip if you add one later.
-5. Type in the wrong language, then press **Control+Shift+L**.
+5. Type in the wrong language, then press **`Control+Shift+L`**.
 
 To build the app and the disk image yourself, install [rustup](https://rustup.rs) and the Xcode Command Line Tools, then run `./scripts/build-macos-app.sh`.
 
@@ -31,30 +32,31 @@ The menu bar icon opens **Settings…** (languages, hotkey, start at login). If 
 
 ---
 
-## System Tray Icon & Menu
+## System Tray & Menu Bar
 
-When running, LangFlip sits quietly in the Windows 11 taskbar notification area with a **blue rounded swap-arrow icon (`⇄`)** *(if Windows hides new icons by default, click the `^` arrow in the bottom-right taskbar and drag the LangFlip icon onto the taskbar to pin it)*.
+When running, LangFlip sits quietly in the **Windows 11 system tray** (blue rounded swap-arrow icon `⇄`; if hidden, click `^` in the bottom-right taskbar and drag it out) or the **macOS menu bar** (`⇄` icon).
 
-- **Right-click the tray icon** to open the menu:
-  - **Settings...** — opens the native Settings dialog where you can select:
-    - **Primary language** and **Secondary language** (automatically populated from the keyboard layouts installed on your Windows 11 system).
-    - **Trigger hotkey** (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) and optional **`Ctrl` / `Alt` / `Shift` / `Win`** modifiers.
+- **Open the menu** (right-click on Windows, click on macOS):
+  - **Settings...** — opens the native Settings window where you can select:
+    - **Primary language** and **Secondary language** (automatically populated from the keyboard layouts installed on your system).
+    - **Trigger hotkey** (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) and optional modifiers (`Ctrl` / `Alt` / `Shift` / `Win` on Windows; `Control` / `Option` / `Shift` / `Command` on macOS).
+    - **Start at login** — toggles automatic startup when you sign in.
     - Clicking **Save** writes your choices to `langflip.toml` and applies them **immediately** with no restart required; **Cancel** discards changes.
-  - **Exit** — removes the tray icon, cleanly unhooks all OS input listeners, and exits immediately.
-- **Single-instance & Explorer recovery**: Launching `langflip.exe` a second time exits cleanly without creating duplicate tray icons or hooks, and if Windows Explorer restarts, LangFlip automatically re-registers its tray icon.
+  - **Exit / Quit** — removes the icon, cleanly unhooks all OS input listeners, and exits immediately.
+- **Single-instance & Explorer recovery**: Launching LangFlip a second time avoids duplicate instances (on macOS, re-opening the app brings up Settings), and on Windows, if Explorer restarts, LangFlip automatically re-registers its tray icon.
 
 ---
 
 ## The Problem
 
-If you regularly type in two keyboard languages on Windows 11 (for example, **English** and **Hebrew**, or English and Russian/Ukrainian/Greek), you know this daily frustration:
+If you regularly type in two keyboard languages on **Windows 11** or **macOS** (for example, **English** and **Hebrew**, or English and Russian/Ukrainian/Greek), you know this daily frustration:
 
 1. You start typing a sentence, URL, or shell command — e.g., intending to type `hello world` or `dir`.
 2. Halfway through, you look up and see gibberish: `יקךךם 'םרךג` or `גןר`.
-3. You have to stop, delete everything you typed, switch the keyboard layout (`Alt+Shift` / `Win+Space`), and retype it from scratch.
+3. You have to stop, delete everything you typed, switch the keyboard layout (`Alt+Shift` / `Win+Space` on Windows, `Control+Space` / `Globe` on macOS), and retype it from scratch.
 
-**LangFlip** eliminates that loop. Hit one hotkey (**`Pause/Break`** by default) and LangFlip:
-1. Switches your active keyboard layout to the other configured language (and **confirms** Windows accepted the switch *before* erasing anything),
+**LangFlip** eliminates that loop. Hit one hotkey (**`Pause/Break`** on Windows, **`Control+Shift+L`** on macOS by default) and LangFlip:
+1. Switches your active keyboard layout to the other configured language (and **confirms** the OS accepted the switch *before* erasing anything),
 2. Erases the mistyped burst,
 3. Replays your physical keystrokes under the new layout so the text flips cleanly in-place, and
 4. Leaves you in the right language to keep typing seamlessly.
@@ -69,10 +71,10 @@ Several utilities have tried to solve this over the years, each with trade-offs 
 
 | Existing Tool | Limitation | How LangFlip Differs |
 |---|---|---|
-| **LangOver / הפוך על הפוך (*Hafoch Al Hafoch*)** | Legacy Windows 7-era freeware; unmaintained and breaks in modern Windows 11 apps (WinUI Notepad, Chromium, Terminal). | Built natively for **Windows 11** (including WinUI 3 Notepad paced injection and Edge/Chrome Omnibox inline-autocomplete handling). |
+| **LangOver / הפוך על הפוך (*Hafoch Al Hafoch*)** | Legacy Windows 7-era freeware; unmaintained and breaks in modern Windows 11 apps (WinUI Notepad, Chromium, Terminal). | Built natively for **Windows 11** (including WinUI 3 Notepad paced injection and Edge/Chrome Omnibox inline-autocomplete handling) and **macOS 11+**. |
 | **Punto Switcher / Caramba Switcher** | Closed-source / freemium; automatic switching frequently misfires on code, acronyms, and terminal commands; telemetry concerns. | **100% open-source, manual-first** (only acts when you press the hotkey), zero network/telemetry, and keystrokes stay strictly in volatile RAM. |
-| **Mahou** | Mature Windows tool, but Windows-only (.NET/C#) with a sprawling legacy UI. | **Written in Rust** (~2.8 MB single native binary, ~3 MB RAM) with a cross-platform-architected core (`langflip-core`) decoupled from thin OS adapters. |
-| **Clipboard-based scripts / fixers** | Rely on `Ctrl+C` / `Ctrl+V`, which break in PowerShell, CMD, WSL, and SSH, and clobber your clipboard. | Uses **physical scan-code replay** (`SendInput`), so it works in terminals, browsers, and native apps without touching your clipboard. |
+| **Mahou** | Mature Windows tool, but Windows-only (.NET/C#) with a sprawling legacy UI. | **Written in Rust** (~2.8 MB standalone Windows binary, universal macOS app) with a cross-platform core (`langflip-core`) decoupled from thin OS adapters. |
+| **Clipboard-based scripts / fixers** | Rely on `Ctrl+C` / `Ctrl+V` (or `⌘C` / `⌘V`), which break in terminals/SSH and clobber your clipboard. | Uses **physical keystroke replay** (`SendInput` on Windows, `CGEventPost` on macOS), so it works in terminals, browsers, and native apps without touching your clipboard. |
 
 ---
 
@@ -81,28 +83,29 @@ Several utilities have tried to solve this over the years, each with trade-offs 
 - **Language & Architecture**: Implemented in **Rust** (pinned `1.100.0`) as a 4-crate workspace:
   - `langflip-core` — 100% OS-independent domain engine (key classification, hotkey matching, layout resolution, bounded buffer, injection planner, config loader) with strict TDD unit & integration tests runnable natively on Linux.
   - `langflip-platform-win` — thin Windows 11 Win32 adapter (low-level hooks, `GetGUIThreadInfo` + `WM_INPUTLANGCHANGEREQUEST` layout switching, UI Automation Omnibox selection check, native system tray & Settings dialog).
-  - `langflip-platform-mac` — thin macOS adapter (event tap, Text Input Sources, Accessibility API, menu bar item & Settings window).
-  - `langflip-app` — thin GUI-subsystem binary (`langflip.exe`, no open console window).
+  - `langflip-platform-mac` — thin macOS adapter (`CGEventTap`, Text Input Sources, Accessibility API, menu bar item & AppKit Settings window).
+  - `langflip-app` — thin native binary (`langflip.exe` on Windows, `LangFlip.app` on macOS, no console window).
 - **Safe Conversion Ordering**: Switches and confirms the target layout *before* sending a single Backspace, and cancels cleanly if focus or input changes — so rejected switches never delete your text.
 - **Privacy by Design**: Bounded RAM-only keystroke buffer with redacted `Debug`; keystrokes are never written to disk, sent over the network, or logged in any build.
-- **System Tray Utility**: Launches silently into the Windows 11 taskbar notification area with a custom swap-arrow icon, single-instance guard, and a right-click menu (**Settings...** and **Exit**).
+- **Native System Tray / Menu Bar Utility**: Launches silently with a swap-arrow icon (`⇄`), single-instance guard, and native Settings UI.
 
 ---
 
 ## Configuration Options
 
-LangFlip works out of the box with zero configuration (defaulting to **English ↔ Hebrew** and **`Pause/Break`**), and can be configured either through the **Settings dialog** or via **`langflip.toml`**.
+LangFlip works out of the box with zero configuration (defaulting to **English ↔ Hebrew**, with **`Pause/Break`** on Windows and **`Control+Shift+L`** on macOS), and can be configured either through the **Settings window** or via **`langflip.toml`**.
 
-### 1. System Tray Settings Dialog
-Right-click the LangFlip icon in the Windows 11 system tray and choose **Settings...**:
-- **Primary language** & **Secondary language** — populated automatically from your installed Windows keyboard layouts.
-- **Trigger hotkey** — choose any supported physical key (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) plus optional `Ctrl`, `Alt`, `Shift`, and `Win` modifiers.
+### 1. Native Settings Window
+Open **Settings...** from the Windows 11 system tray or macOS menu bar:
+- **Primary language** & **Secondary language** — populated automatically from your installed OS keyboard layouts.
+- **Trigger hotkey** — choose any supported physical key (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) plus optional modifier keys.
+- **Start at login** — toggle automatic startup on login.
 - Clicking **Save** persists to `langflip.toml` and applies **immediately** with no restart required.
 
 ### 2. Configuration File (`langflip.toml`)
 Lookup precedence:
-1. `langflip.toml` next to `langflip.exe` *(portable override)*
-2. `%APPDATA%\langflip\langflip.toml` *(Windows user config directory)*
+1. `langflip.toml` next to the executable *(portable override)*
+2. `%APPDATA%\langflip\langflip.toml` *(Windows)* or `~/Library/Application Support/langflip/langflip.toml` *(macOS)*
 3. Built-in defaults
 
 See [langflip.example.toml](langflip.example.toml) for a ready-to-copy template:
@@ -176,8 +179,8 @@ Every change and release is verified across a **4-layer test pipeline** (see [te
 
 | Layer | Environment | What It Verifies |
 |---|---|---|
-| **1. Core Unit & Integration Suite** | Linux & Windows CI (`cargo test --workspace --locked` + `clippy -D warnings`) | 43 unit & engine tests covering keystroke classification, hotkey matching, layout resolution, bounded buffer overflow, injection planning, config precedence/validation, and redacted `Debug`. |
-| **2. Automated Windows E2E & Soak CI** | GitHub Actions `windows-latest` ([e2e-windows.yml](.github/workflows/e2e-windows.yml), [run-e2e.ps1](tests/e2e/run-e2e.ps1)) | 14 automated tests on every push/PR: PE `VERSIONINFO`, invalid-config fail-fast, single-instance guard, bidirectional `he ↔ en` burst & round-trip, Shift/punctuation, inline Backspace, `Enter` reset boundary, empty-buffer fallback + Unicode clipboard preservation, 3rd-layout (`ru-RU`) safety, buffer-tail overflow, a **30-cycle alternating soak test** (handle/GDI/USER/memory & stuck-modifier checks), and a `--metrics` privacy audit confirming zero keystroke or clipboard leakage. |
+| **1. Core Unit & Integration Suite** | Linux, Windows & macOS CI (`cargo test --workspace --locked` + `clippy -D warnings`) | Unit & engine tests covering keystroke classification, hotkey matching, layout resolution, bounded buffer overflow, injection planning, config precedence/validation, and redacted `Debug`. |
+| **2. Automated Windows & macOS E2E CI** | GitHub Actions `windows-latest` ([e2e-windows.yml](.github/workflows/e2e-windows.yml), [run-e2e.ps1](tests/e2e/run-e2e.ps1)) & `macos-15-intel` ([macos.yml](.github/workflows/macos.yml), [e2e.swift](tests/e2e/macos/e2e.swift)) | Automated end-to-end conversion, round-trip, Backspace/Enter boundaries, empty-buffer fallback, 3rd-layout safety, soak tests (Windows), and universal DMG verification (macOS). |
 | **3. Clean-Room Disposable Sandbox** | Windows 11 Sandbox ([launch-sandbox.ps1](tests/sandbox/launch-sandbox.ps1)) | Tests the **unmodified release `langflip.exe`** on a fresh disposable Windows 11 desktop: first-run experience, clean registry/auto-start, PE metadata/SHA-256/Authenticode, and Windows Defender / SmartScreen behavior. |
 | **4. Multi-OS Hardware Scan-Code VMs** | VirtualBox + Vagrant ([tests/vm/](tests/vm/)) — Windows 11 24H2 & Windows 10 22H2 | Injects genuine hardware PS/2 scan codes (`VBoxManage controlvm keyboardputscancode`, `LLKHF_INJECTED = 0`) against the **100% unmodified release binary** in real Win11 WinUI 3 Notepad and Win10 Win32 Notepad, including `explorer.exe` restart recovery, auto-start persistence, and optional multi-cycle soak runs. |
 
