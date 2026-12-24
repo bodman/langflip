@@ -1,0 +1,81 @@
+[package]
+name = "langflip-platform-mac"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Thin macOS (Quartz, Text Input Sources, Accessibility, AppKit) adapter for LangFlip"
+
+[features]
+# Opt-in test-only feature: treats events posted by other processes as typed keys,
+# for automated runs without a hardware keyboard. Never enabled in release builds.
+e2e-accept-injected = []
+
+[dependencies]
+langflip-core = { path = "../langflip-core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "libc",
+    "objc2-core-foundation",
+    "NSAlert",
+    "NSApplication",
+    "NSButton",
+    "NSButtonCell",
+    "NSCell",
+    "NSControl",
+    "NSGraphics",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSPopUpButton",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+    "NSTextField",
+    "NSView",
+    "NSWindow",
+    "NSWorkspace",
+] }
+objc2-application-services = { version = "0.3", default-features = false, features = [
+    "std",
+    "HIServices",
+    "AXError",
+    "AXUIElement",
+    "AXValue",
+    "AXValueConstants",
+    "libc",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFArray",
+    "CFBase",
+    "CFData",
+    "CFDate",
+    "CFDictionary",
+    "CFMachPort",
+    "CFNumber",
+    "CFRunLoop",
+    "CFString",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGEvent",
+    "CGEventSource",
+    "CGEventTypes",
+    "CGRemoteOperation",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSDictionary",
+    "NSDistributedNotificationCenter",
+    "NSGeometry",
+    "NSNotification",
+    "NSObject",
+    "NSString",
+    "NSURL",
+] }

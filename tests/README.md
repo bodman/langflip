@@ -63,3 +63,16 @@ vagrant snapshot save win10 clean-baseline
 - **TC-06**: Auto-start registry entry (`HKCU\...\Run\LangFlip`) + `explorer.exe` restart recovery.
 
 > **VirtualBox Tip:** Remap VirtualBox's Host Key (File → Preferences → Input → Virtual Machine → Host Key Combination) away from Right `Ctrl` if testing `Ctrl`-modifier hotkeys interactively.
+
+---
+
+## macOS End-to-End Test
+
+Types into its own text window with synthetic key events and checks the converted text. CI runs it in [macos.yml](../.github/workflows/macos.yml). To run it on a Mac, quit LangFlip first, allow your terminal under **Privacy & Security → Accessibility**, and do not type during the run:
+
+```bash
+cargo build --locked -p langflip-app --features e2e-accept-injected
+printf '[behavior]\nauto_start = false\n' > target/debug/langflip.toml
+swiftc -o target/debug/langflip-e2e tests/e2e/macos/e2e.swift
+./target/debug/langflip-e2e target/debug/langflip
+```

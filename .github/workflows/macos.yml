@@ -1,0 +1,92 @@
+name: macOS
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+    # "macos-v*" publishes a release with only the macOS app.
+    tags: ["v*", "macos-v*"]
+    paths:
+      - "crates/**"
+      - "scripts/build-macos-app.sh"
+      - "tests/e2e/macos/**"
+      - ".github/workflows/macos.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  build:
+    name: Test & build app
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: ./scripts/build-macos-app.sh
+      - name: Check the app inside the disk image
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/langflip-dmg dist/LangFlip-macos.dmg
+          codesign --verify --strict /tmp/langflip-dmg/LangFlip.app
+          lipo /tmp/langflip-dmg/LangFlip.app/Contents/MacOS/langflip -verify_arch arm64 x86_64
+          test "$(readlink /tmp/langflip-dmg/Applications)" = /Applications
+          hdiutil detach /tmp/langflip-dmg
+          (cd dist && shasum -a 256 LangFlip-macos.dmg > LangFlip-macos.dmg.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LangFlip-macos
+          path: |
+            dist/LangFlip-macos.dmg
+            dist/LangFlip-macos.dmg.sha256
+          retention-days: 30
+
+  e2e:
+    name: E2E
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p langflip-app --features e2e-accept-injected
+      - run: swiftc -o target/debug/langflip-e2e tests/e2e/macos/e2e.swift
+      - name: Run E2E suite
+        run: |
+          printf '[behavior]\nauto_start = false\n' > target/debug/langflip.toml
+          ./target/debug/langflip-e2e target/debug/langflip
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: LangFlip-macos
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          append_body: true
+          body: |
+            ### macOS 11 or later (Apple Silicon and Intel)
+            1. Open `LangFlip-macos.dmg` and drag LangFlip to Applications.
+            2. Open LangFlip. The app is not notarized by Apple, so macOS blocks the first launch: go to **System Settings → Privacy & Security** and click **Open Anyway**.
+            3. Allow LangFlip under **Privacy & Security → Accessibility**.
+            4. Type in the wrong language, then press **Control+Shift+L**.
+          files: |
+            dist/LangFlip-macos.dmg
+            dist/LangFlip-macos.dmg.sha256
