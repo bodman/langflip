@@ -25,6 +25,7 @@ Adds `langflip-platform-mac`, which implements the existing `langflip-core` port
 3. **Held modifiers are not released.** Each posted event has its own modifier flags, so `MaskKey` and `ReleaseModifier` steps do nothing.
 4. **The empty-buffer fallback does not use the clipboard.** It selects the line through the Accessibility API and reads it back before anything is erased. It skips password fields, terminals, and controls without that support.
 5. **Start at login** is a LaunchAgent at `~/Library/LaunchAgents/io.github.bodman.langflip.plist`.
+6. **Settings records the hotkey** instead of offering a key list. While it records, the event tap lets every key through, so the current hotkey can be pressed too. Letters, digits, punctuation, and Space need Control, Option, or Command.
 
 ## Limitations
 

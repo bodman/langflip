@@ -264,9 +264,31 @@ const KEY_NAME_TABLE: &[(&str, PhysicalKey)] = &[
     ("X", PhysicalKey::new(0x2D, false)),
     ("Y", PhysicalKey::new(0x15, false)),
     ("Z", PhysicalKey::new(0x2C, false)),
+    // Accepted in config files and by the macOS recorder, but not in the Windows key list.
+    ("1", PhysicalKey::new(0x02, false)),
+    ("2", PhysicalKey::new(0x03, false)),
+    ("3", PhysicalKey::new(0x04, false)),
+    ("4", PhysicalKey::new(0x05, false)),
+    ("5", PhysicalKey::new(0x06, false)),
+    ("6", PhysicalKey::new(0x07, false)),
+    ("7", PhysicalKey::new(0x08, false)),
+    ("8", PhysicalKey::new(0x09, false)),
+    ("9", PhysicalKey::new(0x0A, false)),
+    ("0", PhysicalKey::new(0x0B, false)),
+    ("Grave", PhysicalKey::new(0x29, false)),
+    ("Minus", PhysicalKey::new(0x0C, false)),
+    ("Equal", PhysicalKey::new(0x0D, false)),
+    ("LeftBracket", PhysicalKey::new(0x1A, false)),
+    ("RightBracket", PhysicalKey::new(0x1B, false)),
+    ("Semicolon", PhysicalKey::new(0x27, false)),
+    ("Quote", PhysicalKey::new(0x28, false)),
+    ("Backslash", PhysicalKey::new(0x2B, false)),
+    ("Comma", PhysicalKey::new(0x33, false)),
+    ("Period", PhysicalKey::new(0x34, false)),
+    ("Slash", PhysicalKey::new(0x35, false)),
 ];
 
-/// Canonical physical key names exposed in config files and the Settings UI.
+/// Canonical physical key names offered in the Windows Settings key list.
 pub const SUPPORTED_HOTKEY_NAMES: &[&str] = &[
     "Pause",
     "ScrollLock",
@@ -407,7 +429,8 @@ mod tests {
         assert!(SUPPORTED_HOTKEY_NAMES.contains(&"Pause"));
         assert!(SUPPORTED_HOTKEY_NAMES.contains(&"F9"));
         assert!(SUPPORTED_HOTKEY_NAMES.contains(&"L"));
-        for &name in SUPPORTED_HOTKEY_NAMES {
+        let table_names = KEY_NAME_TABLE.iter().map(|(name, _)| name);
+        for &name in SUPPORTED_HOTKEY_NAMES.iter().chain(table_names) {
             let key = parse_key_name(name).unwrap_or_else(|| panic!("missing key for {name}"));
             assert_eq!(key_name_for(key), Some(name));
         }

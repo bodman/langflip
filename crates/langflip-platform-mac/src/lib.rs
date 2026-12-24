@@ -4,6 +4,7 @@
 //! helpers compile everywhere, so their tests also run on Linux and Windows hosts.
 
 pub mod keymap;
+pub mod shortcut;
 pub mod text;
 
 #[cfg(target_os = "macos")]

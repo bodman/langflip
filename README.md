@@ -39,7 +39,7 @@ When running, LangFlip sits quietly in the **Windows 11 system tray** (blue roun
 - **Open the menu** (right-click on Windows, click on macOS):
   - **Settings...** — opens the native Settings window where you can select:
     - **Primary language** and **Secondary language** (automatically populated from the keyboard layouts installed on your system).
-    - **Trigger hotkey** (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) and optional modifiers (`Ctrl` / `Alt` / `Shift` / `Win` on Windows; `Control` / `Option` / `Shift` / `Command` on macOS).
+    - **Trigger hotkey** (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) and optional modifiers (`Ctrl` / `Alt` / `Shift` / `Win` on Windows; `Control` / `Option` / `Shift` / `Command` on macOS). On macOS, click the hotkey and press the keys you want.
     - **Start at login** — toggles automatic startup when you sign in.
     - Clicking **Save** writes your choices to `langflip.toml` and applies them **immediately** with no restart required; **Cancel** discards changes.
   - **Exit / Quit** — removes the icon, cleanly unhooks all OS input listeners, and exits immediately.
@@ -98,7 +98,7 @@ LangFlip works out of the box with zero configuration (defaulting to **English �
 ### 1. Native Settings Window
 Open **Settings...** from the Windows 11 system tray or macOS menu bar:
 - **Primary language** & **Secondary language** — populated automatically from your installed OS keyboard layouts.
-- **Trigger hotkey** — choose any supported physical key (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) plus optional modifier keys.
+- **Trigger hotkey** — choose any supported physical key (`Pause`, `ScrollLock`, `Space`, `F1`–`F12`, `A`–`Z`) plus optional modifier keys. On macOS, click the hotkey and press the new combination, which may also use digits and punctuation.
 - **Start at login** — toggle automatic startup on login.
 - Clicking **Save** persists to `langflip.toml` and applies **immediately** with no restart required.
 

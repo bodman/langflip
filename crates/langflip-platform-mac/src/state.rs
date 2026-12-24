@@ -27,6 +27,7 @@ pub struct SharedState {
     layout: Mutex<LayoutId>,
     front_pid: AtomicI32,
     tap_active: AtomicBool,
+    recording_hotkey: AtomicBool,
 }
 
 impl SharedState {
@@ -57,6 +58,16 @@ impl SharedState {
 
     pub fn set_tap_active(&self, active: bool) {
         self.tap_active.store(active, Ordering::SeqCst);
+    }
+
+    /// While Settings records a hotkey, the event tap lets every key through to it,
+    /// including the current hotkey.
+    pub fn recording_hotkey(&self) -> bool {
+        self.recording_hotkey.load(Ordering::SeqCst)
+    }
+
+    pub fn set_recording_hotkey(&self, recording: bool) {
+        self.recording_hotkey.store(recording, Ordering::SeqCst);
     }
 }
 
@@ -106,6 +117,7 @@ impl StateObserver {
                     .map_or(0, |app| app.processIdentifier()),
             ),
             tap_active: AtomicBool::new(false),
+            recording_hotkey: AtomicBool::new(false),
         });
 
         let observer = ChangeObserver::alloc(mtm).set_ivars(state.clone());
