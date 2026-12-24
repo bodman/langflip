@@ -6,6 +6,9 @@
 // Needs a langflip binary built with `--features e2e-accept-injected` and the
 // Accessibility permission for both programs. Opens a text window, types into it with
 // synthetic key events, and compares the text. Do not type while it runs.
+//
+// Quit LangFlip first. A test config with `auto_start = false` removes the LaunchAgent of
+// an installed LangFlip; back up ~/Library/LaunchAgents/io.github.bodman.langflip.plist.
 
 import AppKit
 import Carbon
